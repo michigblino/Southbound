@@ -52,9 +52,11 @@
     const lines = [];
     const interests = (form.interests || []).filter(i => INTERESTS.includes(i)).map(i => INTEREST_WORDS[lang][i]);
     const perDay = dailyBudget(form);
+    const sp = stopPlan(form);
+    const nWord = L({ de: ['EINE', 'ZWEI', 'DREI'], en: ['ONE', 'TWO', 'THREE'] })[sp.variants - 1];
     lines.push(L({
-      de: 'Du planst Rundreisen für eine Reiseplaner-App. Schlage DREI unterschiedliche Routen vor, die genau zu diesen Wünschen passen. Eine feste Rechenlogik der App prüft danach Daten, Transfers und Kosten. Erfinde keine Orte und keine Verbindungen.',
-      en: 'You plan multi-stop trips for a travel planning app. Propose THREE different routes that fit these wishes exactly. The app’s own calculation then checks dates, transfers and costs. Do not invent places or connections.'
+      de: 'Du planst Rundreisen für eine Reiseplaner-App. Schlage ' + nWord + ' ' + (sp.variants > 1 ? 'unterschiedliche Routen' : 'durchdachte Route') + ' vor, die genau zu diesen Wünschen passen. Eine feste Rechenlogik der App prüft danach Daten, Transfers und Kosten. Erfinde keine Orte und keine Verbindungen.',
+      en: 'You plan multi-stop trips for a travel planning app. Propose ' + nWord + ' ' + (sp.variants > 1 ? 'different routes' : 'well-considered route') + ' that fit these wishes exactly. The app’s own calculation then checks dates, transfers and costs. Do not invent places or connections.'
     }));
     lines.push('');
     lines.push(L({ de: 'Heute ist ', en: 'Today is ' }) + (o.today || '') + '.');
@@ -92,19 +94,19 @@
     lines.push('');
     lines.push(L({ de: '## So soll die Route sein', en: '## What a good route looks like' }));
     lines.push(L({
-      de: '- Klima: Jeder Ort zu einer guten Zeit besuchen. Regenzeit, Monsun, Wirbelsturmsaison, große Hitze oder Kälte und Höhenlagen ohne Akklimatisierung meiden oder klar benennen.\n- Events: Feste und Saisonhighlights, die in die Reisezeit fallen, einplanen und mit Datum nennen.\n- Möglichst viel sehen, aber ohne Hetze: wenig Hin und Her, logische Reihenfolge, Transfers tagsüber wenn möglich.\n- Die drei Varianten sollen sich deutlich unterscheiden, z. B. „Günstig“, „Ausgewogen“ und eine Variante, die die Interessen am stärksten bedient.\n- Sicherheitslage: Gebiete mit ernsten Reisewarnungen meiden. Dein Wissen kann veraltet sein, nenne das bei unsicheren Gegenden.',
-      en: '- Climate: visit each place at a good time. Avoid or clearly flag rainy season, monsoon, hurricane season, extreme heat or cold, and altitude without acclimatisation.\n- Events: include festivals and seasonal highlights that fall within the trip, with dates.\n- See as much as possible without rushing: little backtracking, logical order, daytime transfers where possible.\n- The three variants must differ clearly, e.g. “Budget”, “Balanced” and one that leans hardest into the interests.\n- Safety: avoid areas under serious travel warnings. Your knowledge may be out of date; say so for uncertain areas.'
+      de: '- Klima: Jeder Ort zu einer guten Zeit besuchen. Regenzeit, Monsun, Wirbelsturmsaison, große Hitze oder Kälte und Höhenlagen ohne Akklimatisierung meiden oder klar benennen.\n- Events: Feste und Saisonhighlights, die in die Reisezeit fallen, einplanen und mit Datum nennen.\n- Möglichst viel sehen, aber ohne Hetze: wenig Hin und Her, logische Reihenfolge, Transfers tagsüber wenn möglich.\n' + (sp.variants > 1 ? '- Die Varianten sollen sich deutlich unterscheiden, z. B. „Günstig“, „Ausgewogen“ und eine Variante, die die Interessen am stärksten bedient.' : '- Eine einzige, durchdachte Route; sie soll günstig und ausgewogen sein und die Interessen gut bedienen.') + '\n- Sicherheitslage: Gebiete mit ernsten Reisewarnungen meiden. Dein Wissen kann veraltet sein, nenne das bei unsicheren Gegenden.',
+      en: '- Climate: visit each place at a good time. Avoid or clearly flag rainy season, monsoon, hurricane season, extreme heat or cold, and altitude without acclimatisation.\n- Events: include festivals and seasonal highlights that fall within the trip, with dates.\n- See as much as possible without rushing: little backtracking, logical order, daytime transfers where possible.\n' + (sp.variants > 1 ? '- The variants must differ clearly, e.g. “Budget”, “Balanced” and one that leans hardest into the interests.' : '- One single, well-considered route that is affordable, balanced and serves the interests well.') + '\n- Safety: avoid areas under serious travel warnings. Your knowledge may be out of date; say so for uncertain areas.'
     }));
     lines.push('');
     lines.push(L({ de: '## Antwortformat', en: '## Reply format' }));
     lines.push(L({
-      de: 'Schreib jede Variante als EIN JSON-Objekt auf EINER eigenen Zeile (JSON Lines): drei Zeilen, sonst nichts, kein Array drumherum, kein Markdown. Halte die Texte sehr knapp (Deutsch). Beispielzeile:',
-      en: 'Write each variant as ONE JSON object on ONE line of its own (JSON Lines): three lines, nothing else, no surrounding array, no Markdown. Keep texts very short (English). Example line:'
+      de: 'Schreib jede Variante als EIN JSON-Objekt auf EINER eigenen Zeile (JSON Lines): ' + sp.variants + (sp.variants === 1 ? ' Zeile' : ' Zeilen') + ', sonst nichts, kein Array drumherum, kein Markdown. Halte die Texte sehr knapp (Deutsch). Beispielzeile:',
+      en: 'Write each variant as ONE JSON object on ONE line of its own (JSON Lines): ' + sp.variants + (sp.variants === 1 ? ' line' : ' lines') + ', nothing else, no surrounding array, no Markdown. Keep texts very short (English). Example line:'
     }));
     lines.push('{"title":"…","idea":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","why":"' + L({ de: 'ein bis zwei Sätze', en: 'one or two sentences' }) + '","transport":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","risks":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","stops":[{"name":"Cusco","country":"PE","lat":-13.53,"lon":-71.97,"nights":4,"offbeat":false,"climate":"' + L({ de: 'trocken, 5–19 °C', en: 'dry, 5–19 °C' }) + '","climateFit":4,"event":"","fixedDate":null,"transfer":{"mode":"bus","how":"' + L({ de: 'Nachtbus ab Lima', en: 'night bus from Lima' }) + '","h":22,"eur":[35,60]},"cost":{"bed":[12,20],"food":[10,16],"local":[5,10],"extras":[["Machu Picchu",160]]},"volunteer":null}]}');
     lines.push(L({
-      de: 'Regeln: "title", "idea", "why", "transport", "risks" zuerst, dann "stops". "country" ist der ISO-3166-Ländercode mit zwei Buchstaben. "name" ist der gängige Ortsname (für Nationalparks oder Regionen der nächste Ort, in dem man übernachtet). "lat"/"lon" in Dezimalgrad mit zwei Nachkommastellen. "nights" ganze Zahl. "offbeat" true für Orte abseits der Touristenpfade. "climate" höchstens vier Wörter. "climateFit" 1 (schlecht) bis 5 (ideal) für die Reisezeit. "event" leer oder Name und Datum. "fixedDate" nur bei festen Terminen als JJJJ-MM-TT. Höchstens 15 Stopps pro Variante, in Reisereihenfolge. "transfer": wie man vom vorherigen Ort hierher kommt (beim ersten Ort null): "mode" bus, train, flight, ferry, car oder none, "how" Anbieter oder Strecke in wenigen Wörtern, "h" Stunden Tür zu Tür, "eur" [von, bis] pro Person. "cost": realistische Preise pro Person in EUR für diesen Ort, den Unterkunftsstil und den Reisemonat (Hochsaison, Feiertage und Events einrechnen): "bed" Unterkunft pro Nacht (bei mehreren Reisenden der Anteil am Zimmer), "food" Essen pro Tag, "local" Nahverkehr und kleine Ausgaben pro Tag, "extras" größere einmalige Ausgaben dort (Eintritte, Touren, Permits) als [Name, EUR]. "volunteer" nur bei einer Volunteering-Station, sonst null: {"kind":"Hostel","h":20,"meals":false,"note":"kurz"}.',
-      en: 'Rules: "title", "idea", "why", "transport", "risks" first, then "stops". "country" is the two-letter ISO 3166 code. "name" is the common place name (for national parks or regions, the nearest place you sleep in). "lat"/"lon" in decimal degrees with two decimals. "nights" a whole number. "offbeat" true for places off the tourist trail. "climate" at most four words. "climateFit" 1 (poor) to 5 (ideal) for the travel dates. "event" empty or name and date. "fixedDate" only for fixed dates, as YYYY-MM-DD. At most 15 stops per variant, in travel order. "transfer": how to get here from the previous place (null for the first): "mode" bus, train, flight, ferry, car or none, "how" operator or route in a few words, "h" door-to-door hours, "eur" [from, to] per person. "cost": realistic prices per person in EUR for this place, accommodation style and month (include high season, holidays and events): "bed" accommodation per night (for several travelers their share of the room), "food" food per day, "local" local transport and small spending per day, "extras" bigger one-off costs there (entry fees, tours, permits) as [name, EUR]. "volunteer" only for a volunteering stay, otherwise null: {"kind":"Hostel","h":20,"meals":false,"note":"short"}.'
+      de: 'Regeln: "title", "idea", "why", "transport", "risks" zuerst, dann "stops". "country" ist der ISO-3166-Ländercode mit zwei Buchstaben. "name" ist der gängige Ortsname (für Nationalparks oder Regionen der nächste Ort, in dem man übernachtet). "lat"/"lon" in Dezimalgrad mit zwei Nachkommastellen. "nights" ganze Zahl. "offbeat" true für Orte abseits der Touristenpfade. "climate" höchstens vier Wörter. "climateFit" 1 (schlecht) bis 5 (ideal) für die Reisezeit. "event" leer oder Name und Datum. "fixedDate" nur bei festen Terminen als JJJJ-MM-TT. Etwa ' + sp.min + '–' + sp.max + ' Stopps pro Variante (Richtwert aus Dauer und Tempo, im Schnitt rund ' + sp.avgNights + ' Nächte pro Ort; weite Strecken eher weniger, dichtes Reisenetz eher mehr), in Reisereihenfolge. "transfer": wie man vom vorherigen Ort hierher kommt (beim ersten Ort null): "mode" bus, train, flight, ferry, car oder none, "how" Anbieter oder Strecke in wenigen Wörtern, "h" Stunden Tür zu Tür, "eur" [von, bis] pro Person. "cost": realistische Preise pro Person in EUR für diesen Ort, den Unterkunftsstil und den Reisemonat (Hochsaison, Feiertage und Events einrechnen): "bed" Unterkunft pro Nacht (bei mehreren Reisenden der Anteil am Zimmer), "food" Essen pro Tag, "local" Nahverkehr und kleine Ausgaben pro Tag, "extras" größere einmalige Ausgaben dort (Eintritte, Touren, Permits) als [Name, EUR]. "volunteer" nur bei einer Volunteering-Station, sonst null: {"kind":"Hostel","h":20,"meals":false,"note":"kurz"}.',
+      en: 'Rules: "title", "idea", "why", "transport", "risks" first, then "stops". "country" is the two-letter ISO 3166 code. "name" is the common place name (for national parks or regions, the nearest place you sleep in). "lat"/"lon" in decimal degrees with two decimals. "nights" a whole number. "offbeat" true for places off the tourist trail. "climate" at most four words. "climateFit" 1 (poor) to 5 (ideal) for the travel dates. "event" empty or name and date. "fixedDate" only for fixed dates, as YYYY-MM-DD. About ' + sp.min + '–' + sp.max + ' stops per variant (a guide from length and pace, around ' + sp.avgNights + ' nights per place on average; fewer for long distances, more for a dense network), in travel order. "transfer": how to get here from the previous place (null for the first): "mode" bus, train, flight, ferry, car or none, "how" operator or route in a few words, "h" door-to-door hours, "eur" [from, to] per person. "cost": realistic prices per person in EUR for this place, accommodation style and month (include high season, holidays and events): "bed" accommodation per night (for several travelers their share of the room), "food" food per day, "local" local transport and small spending per day, "extras" bigger one-off costs there (entry fees, tours, permits) as [name, EUR]. "volunteer" only for a volunteering stay, otherwise null: {"kind":"Hostel","h":20,"meals":false,"note":"short"}.'
     }));
     return lines.join('\n');
   }
@@ -164,7 +166,7 @@
   /** Clean one variant from Claude's answer. Returns null when nothing usable is left. */
   function cleanVariant(raw) {
     if (!raw || typeof raw !== 'object') return null;
-    const stops = (Array.isArray(raw.stops) ? raw.stops : []).slice(0, 30).map(cleanStop).filter(Boolean);
+    const stops = (Array.isArray(raw.stops) ? raw.stops : []).slice(0, 90).map(cleanStop).filter(Boolean);
     if (!stops.length) return null;
     return { title: str(raw.title, 80) || '–', idea: str(raw.idea, 240), why: str(raw.why, 700), transport: str(raw.transport, 500), risks: str(raw.risks, 500), stops };
   }
@@ -280,15 +282,50 @@
     return { map, volunteerStops: vol.length, volunteerSavings: b.volunteerSavings, aiLegs: sch.items.filter(it => it.leg && it.leg.source === 'ai').length, trip, budget: b, days, requested, transferHours: Math.round(transferHours), hoursPerWeek: Math.round(hoursPerWeek), flights, climate, offbeatShare, fit, score, parts, penalty, issues, unresolved };
   }
 
-  /** What can already be read from a variant line that is still being written: its texts and every finished stop. */
+  /** Find every complete top-level JSON value in a text, whatever the line breaks, plus the unfinished one at the end. */
+  function scanJson(text) {
+    const src = String(text || '');
+    const values = [];
+    let depth = 0, start = -1, inStr = false, esc = false;
+    for (let i = 0; i < src.length; i++) {
+      const ch = src[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') { if (depth > 0) inStr = true; continue; }
+      if (ch === '{' || ch === '[') { if (depth === 0) start = i; depth++; }
+      else if ((ch === '}' || ch === ']') && depth > 0) {
+        depth--;
+        if (depth === 0) { try { values.push(JSON.parse(src.slice(start, i + 1))); } catch (e) { /* not JSON, e.g. [1] in prose */ } start = -1; }
+      }
+    }
+    return { values, tail: depth > 0 && start >= 0 ? src.slice(start) : '' };
+  }
+  /** Variants inside any parsed value: one variant, a list, or {"variants": [...]}. */
+  function collectVariants(values) {
+    const out = [];
+    for (const v of values) {
+      if (Array.isArray(v)) out.push(...collectVariants(v));
+      else if (v && typeof v === 'object') {
+        if (Array.isArray(v.variants)) out.push(...collectVariants(v.variants));
+        else if (v.variant) out.push(...collectVariants([v.variant]));
+        else if (Array.isArray(v.stops)) { const c = cleanVariant(v); if (c) out.push(c); }
+      }
+    }
+    return out;
+  }
+
+  /** What can already be read from a variant that is still being written: its texts and every finished stop. */
   function partialVariant(raw) {
     const text = key => { const m = raw.match(new RegExp('"' + key + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.){1,700})"')); if (!m) return ''; try { return JSON.parse('"' + m[1] + '"'); } catch (e) { return m[1]; } };
     const stops = [];
-    const at = raw.indexOf('"stops"');
+    const at = raw.search(/"stops"\s*:\s*\[/);
     if (at >= 0) {
-      for (const m of raw.slice(at).matchAll(/\{[^{}]*\}/g)) {
-        try { const s = cleanStop(JSON.parse(m[0])); if (s) stops.push(s); } catch (e) { /* half-written object */ }
-      }
+      const inner = scanJson(raw.slice(raw.indexOf('[', at) + 1));
+      for (const v of inner.values) { const st = cleanStop(v); if (st) stops.push(st); }
     }
     return { idea: text('idea'), stops };
   }
@@ -333,43 +370,43 @@
     return out;
   }
 
-  /** Read JSON Lines as they stream: finished variants, plus the place names of the line still being written. */
+  /** Read the answer as it streams: finished variants, plus what is readable of the one being written.
+   * Works for JSON Lines, pretty-printed objects, a bare array or {"variants": [...]}, with or without Markdown fences. */
   function parseVariantLines(text) {
-    const variants = [];
-    let pending = '';
-    const raw = String(text || '').replace(/```[a-z]*\n?/gi, '');
-    const lines = raw.split('\n');
-    const tail = lines.pop();
-    for (const line of lines) {
-      const l = line.trim();
-      if (!l) continue;
-      try {
-        const v = cleanVariant(JSON.parse(l));
-        if (v) variants.push(v);
-      } catch (e) { pending = l; }
+    const top = scanJson(text);
+    const variants = collectVariants(top.values);
+    let tail = top.tail;
+    const wrapper = tail.match(/^\[\s*|^\{\s*"variants"\s*:\s*\[\s*/);
+    if (wrapper) {
+      const inner = scanJson(tail.slice(wrapper[0].length));
+      variants.push(...collectVariants(inner.values));
+      tail = inner.tail;
     }
-    // The last piece may be a complete object without a trailing newline.
-    const t = (tail || '').trim();
-    if (t) {
-      try { const v = cleanVariant(JSON.parse(t)); if (v) variants.push(v); else pending = t; } catch (e) { pending = t; }
-    }
-    const names = [...pending.matchAll(/"name"\s*:\s*"([^"]{1,80})"/g)].map(m => m[1]);
-    const title = (pending.match(/"title"\s*:\s*"([^"]{1,80})"/) || [])[1] || '';
-    return { variants: variants.slice(0, 3), writing: pending ? { title, names, ...partialVariant(pending) } : null };
+    const names = [...tail.matchAll(/"name"\s*:\s*"([^"]{1,80})"/g)].map(m => m[1]);
+    const title = (tail.match(/"title"\s*:\s*"([^"]{1,80})"/) || [])[1] || '';
+    return { variants: variants.slice(0, 3), writing: tail ? { title, names, ...partialVariant(tail) } : null };
   }
-  /** Whole answer: JSON Lines first, then the older single-object shapes. */
-  function parseAnswer(text) {
-    const { variants } = parseVariantLines(text);
-    if (variants.length) return variants;
-    const s = String(text || '');
-    const a = s.indexOf('{'), b = s.lastIndexOf('}');
-    if (a >= 0 && b > a) {
-      try { const obj = JSON.parse(s.slice(a, b + 1)); const list = cleanVariants(obj); return list.length ? list : [cleanVariant(obj)].filter(Boolean); } catch (e) { /* not one object */ }
-    }
-    return [];
+  /** Whole answer, any of the shapes above. */
+  function parseAnswer(text) { return parseVariantLines(text).variants; }
+
+  /** How many stops make sense: from length, pace and volunteering. Long trips mean slower travel, so more nights per place. */
+  function stopPlan(form) {
+    const days = int(form.days, 1, 730) || 30;
+    const base = { relaxed: 4, balanced: 3, intense: 2 }[form.pace] || 3;
+    const slow = days <= 14 ? 1 : days <= 45 ? 1.15 : days <= 120 ? 1.4 : 1.7;
+    const avg = base * slow;
+    const volDays = form.volunteer === 'focus' ? Math.round(days * 0.35) : form.volunteer === 'fit' ? Math.min(21, Math.round(days * 0.2)) : 0;
+    const volStops = volDays ? Math.max(1, Math.round(volDays / 21)) : 0;
+    const mid = Math.max(2, Math.round((days - volDays) / avg) + volStops);
+    let min = Math.max(2, Math.round(mid * 0.8));
+    const max = Math.min(80, Math.max(min + 1, Math.round(mid * 1.25)));
+    if (min > max - 2) min = Math.max(2, max - 2);
+    // Keep one answer short enough to arrive in time: about 75 stops across all variants.
+    const variants = Math.max(1, Math.min(3, Math.floor(75 / max)));
+    return { min, max, variants, avgNights: Math.round(avg * 10) / 10 };
   }
 
-  const api = { PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, cleanCost, cleanTransfer, buildCostPrompt, parseCostAnswer, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
+  const api = { scanJson, collectVariants, stopPlan, PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, cleanCost, cleanTransfer, buildCostPrompt, parseCostAnswer, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
   g.WornPlan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

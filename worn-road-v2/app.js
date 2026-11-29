@@ -644,16 +644,17 @@
       <div class="chips"><label class="check"><input id="pf-nightBus" type="checkbox" data-pf="nightBus" ${f.nightBus ? 'checked' : ''}>${esc(T.pf.nightBus)}</label><label class="check"><input id="pf-flights" type="checkbox" data-pf="flights" ${f.flights ? 'checked' : ''}>${esc(T.pf.flights)}</label><label class="check"><input id="pf-thorough" type="checkbox" data-pf="thorough" ${f.thorough ? 'checked' : ''}>${esc(T.pf.thorough)}</label></div>
       <div class="plan-grid">${field('target', 'number', 'min="0" step="100"')}${field('cap', 'number', 'min="0" step="100"')}${field('outbound', 'number', 'min="0" step="10"')}${field('returnTrip', 'number', 'min="0" step="10"')}${field('reserve', 'number', 'min="0" step="50"')}
         <div class="field"><span>&nbsp;</span><span class="small muted" id="pf-perday">${perDay !== null ? esc(T.pf.perDay(perDay)) : ''}</span></div></div>
+      <p class="small muted" id="pf-stops" style="margin:0">${esc(stopHint())}</p>
       <div class="plan-grid">${field('must', 'text', `maxlength="400" placeholder="${esc(T.pf.mustPh)}"`)}${field('avoid', 'text', `maxlength="400" placeholder="${esc(T.pf.avoidPh)}"`)}${field('fixed', 'text', `maxlength="400" placeholder="${esc(T.pf.fixedPh)}"`)}</div>
       ${t && t.stops.length ? `<label class="check"><input id="pf-useCurrent" type="checkbox" data-pf="useCurrent" ${f.useCurrent ? 'checked' : ''}>${esc(T.pf.useCurrent)} (${esc(t.name || T.untitled)})</label>` : ''}
       <div class="actions">${plan.running ? `<button class="btn" type="button" data-action="plan-stop">${esc(T.stop)}</button>` : `<button class="btn primary" type="button" data-action="plan-go" ${plan.sample ? '' : 'disabled'}>${esc(plan.variants.length ? T.planAgain : T.planGo)}</button>`}
       ${t ? `<button class="btn ghost" type="button" data-action="view-trip">${esc(T.backToTrip)}</button>` : ''}</div>
       ${plan.checked && !plan.sample ? `<p class="note">${esc(T.planUnavailable)}</p>` : ''}
       <p class="small" id="plan-status" aria-live="polite">${plan.running && plan.refining < 0 ? esc(plan.phase) : ''}</p>
-      ${plan.error ? `<p class="note bad">${esc(plan.error)}</p>` : ''}
+      ${plan.error ? `<p class="note bad">${esc(plan.error)}</p>` : ''}${plan.notice && !plan.running ? `<p class="note">${esc(plan.notice)}</p>` : ''}
       ${plan.live ? (plan.running ? `<div class="live" id="plan-live" aria-live="off">${liveHtml()}</div>` : `<details class="live-log"><summary>${esc(T.liveLog)}</summary><div class="live">${liveHtml()}</div></details>`) : ''}
     </form>`;
-    const waiting = plan.running && plan.refining < 0 ? Array.from({ length: Math.max(0, 3 - plan.variants.length) }, (_, k) => `<article class="panel variant pending"><div class="v-head"><span class="v-letter">${'ABC'[plan.variants.length + k]}</span><h3 class="muted">…</h3></div></article>`).join('') : '';
+    const waiting = plan.running && plan.refining < 0 ? Array.from({ length: Math.max(0, (plan.expected || 3) - plan.variants.length) }, (_, k) => `<article class="panel variant pending"><div class="v-head"><span class="v-letter">${'ABC'[plan.variants.length + k]}</span><h3 class="muted">…</h3></div></article>`).join('') : '';
     const results = plan.variants.length || waiting ? `<p class="small muted">${esc(T.aiNote)}</p><div class="variants">${plan.variants.map((v, i) => variantView(v, plan.evals[i], i, disabled)).join('')}${waiting}</div>` : '';
     return `<div class="plan"><header class="plan-head"><div class="label">${esc(T.navPlan)}</div><h1>${esc(T.planTitle)}</h1><p class="muted">${esc(T.planIntro)}</p></header>${form}${results}</div>`;
   }
@@ -698,11 +699,14 @@
     </article>`;
   }
 
+  function stopHint() { const sp = P.stopPlan(formForCalc()); return T.pf.stopHint(sp.min, sp.max, sp.variants, sp.avgNights); }
   function planInput(el) {
     const k = el.dataset.pf;
     if (k === 'feedback') { plan.feedback[Number(el.dataset.i)] = el.value; return; }
     if (!plan.form) plan.form = planDefaults();
     plan.form[k] = el.type === 'checkbox' ? el.checked : el.value;
+    const sh = document.getElementById('pf-stops');
+    if (sh) sh.textContent = stopHint();
     const pd = document.getElementById('pf-perday');
     if (pd) { const n = P.dailyBudget(formForCalc()); pd.textContent = n !== null ? T.pf.perDay(n) : ''; }
   }
@@ -742,6 +746,7 @@
     if (c === 'cancelled') return '';
     if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(c)) return T.planNoAccess;
     if (c === 'rate_limited') return T.planRateLimited;
+    if (c === 'truncated') return T.planTooLong;
     if (c === 'invalid_json' || c === 'empty_completion') return T.planBadAnswer;
     if (c === 'refused') return T.planRefused;
     if (c === 'session_expired') return T.planSession;
@@ -761,6 +766,8 @@
     const perDay = P.dailyBudget(formForCalc());
     if (f.target !== '' && f.target !== null) out.push(T.liveBudget(money(Number(f.target)), f.cap !== '' && f.cap !== null ? money(Number(f.cap)) : '', perDay !== null ? money(perDay) : ''));
     if ((f.interests || []).length) out.push(T.pf.interests + ': ' + f.interests.map(i => T.interestNames[i]).join(', ') + ' · ' + T.pf.offbeat + ': ' + T.offbeats[f.offbeat]);
+    const sp = P.stopPlan(formForCalc());
+    out.push(T.pf.stopHint(sp.min, sp.max, sp.variants, sp.avgNights));
     if (current) out.push(T.liveCurrent(current.length));
     out.push(T.liveModel(!!f.thorough));
     return out;
@@ -817,11 +824,12 @@
       if (w && (w.title || w.stops.length)) {
         const st = liveStops(w.stops);
         parts.push(`<div class="live-step now"><div class="label">✎ ${esc(T.variantLabel)} ${'ABC'[Math.min(2, plan.variants.length)]}${w.title ? ' · ' + esc(w.title) : ''}</div>${w.idea ? `<p class="muted">${esc(w.idea)}</p>` : ''}<ol class="live-stops">${st.rows}</ol>${w.stops.length ? `<p class="small">${esc(T.liveSoFar(range([st.lo, st.hi])))}</p>` : ''}</div>`);
-      } else if (plan.variants.length < 3) {
+      } else if (plan.variants.length < (plan.expected || 3)) {
         parts.push(`<div class="live-step now"><div class="label">… ${esc(plan.variants.length ? T.liveNext : T.liveThinking)}</div></div>`);
       }
       if (secs !== null) parts.push(`<p class="small muted">${esc(T.liveElapsed(secs))}</p>`);
     }
+    if (plan.lastRaw && !plan.running) parts.push(`<details><summary class="small">${esc(T.liveRaw)}</summary><pre class="raw">${esc(plan.lastRaw)}</pre></details>`);
     return parts.join('');
   }
   let liveFrame = 0;
@@ -852,7 +860,8 @@
     const current = f.useCurrent && t ? t.stops.map(s => ({ name: s.place.name, cc: s.place.cc, nights: s.nights, fixedArrival: s.fixedArrival })) : null;
     const prompt = P.buildPlanPrompt(formForCalc(), { lang, today: new Date().toISOString().slice(0, 10), current });
     const previous = { variants: plan.variants, evals: plan.evals, basedOn: plan.basedOn };
-    plan.running = true; plan.error = ''; plan.phase = T.planThinking; plan.ctl = new AbortController();
+    plan.running = true; plan.error = ''; plan.notice = ''; plan.lastRaw = ''; plan.phase = T.planThinking; plan.ctl = new AbortController();
+    plan.expected = P.stopPlan(formForCalc()).variants;
     plan.variants = []; plan.evals = []; plan.feedback = {};
     plan.basedOn = current ? t.id : null;
     plan.live = { brief: liveBrief(f, current), writing: null };
@@ -867,15 +876,17 @@
         if (places) reevaluate();
         render();
       }
-      const n = Math.min(3, plan.variants.length + 1);
+      const total = plan.expected || 3, n = Math.min(total, plan.variants.length + 1);
       plan.live.writing = r.writing;
-      setPhase(r.writing && r.writing.names.length ? T.planWritingStops(n, r.writing.names) : T.planWriting(n));
+      setPhase(r.writing && r.writing.names.length ? T.planWritingStops(n, r.writing.names, total) : T.planWriting(n, total));
       updateLive();
     };
     try {
-      const { text } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false, onText });
+      const { text, truncated } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false, onText });
       const variants = P.parseAnswer(text);
-      if (!variants.length) throw { code: 'invalid_json' };
+      if (!variants.length) throw { code: truncated ? 'truncated' : 'invalid_json', text };
+      if (truncated) plan.notice = T.planCut;
+      plan.lastRaw = '';
       await loadPlaces();
       plan.variants = variants;
       plan.live.writing = null;
@@ -883,6 +894,7 @@
       savePlan();
     } catch (e) {
       plan.error = sampleMessage(e);
+      plan.lastRaw = e && e.text && e.code !== 'cancelled' ? String(e.text).slice(0, 4000) : '';
       if (plan.live) plan.live.writing = null;
       if (!plan.variants.length) Object.assign(plan, previous);
       else { await loadPlaces(); reevaluate(); savePlan(); }
@@ -902,9 +914,9 @@
     startClock();
     render();
     try {
-      const { text } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false });
+      const { text, truncated } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false });
       const next = P.parseAnswer(text)[0];
-      if (!next) throw { code: 'invalid_json' };
+      if (!next) throw { code: truncated ? 'truncated' : 'invalid_json', text };
       await loadPlaces();
       plan.variants[i] = next;
       plan.feedback[i] = '';

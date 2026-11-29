@@ -25,7 +25,8 @@ test('prompt carries the wishes, the daily budget and the JSON format', () => {
   assert.match(p, /Heute ist 2026-11-29/);
   assert.match(p, /etwa 38 EUR pro Person und Tag/); // (2000-1400)/16
   assert.match(p, /JSON Lines/);
-  assert.match(p, /Höchstens 15 Stopps/);
+  assert.match(p, /Etwa \d+–\d+ Stopps pro Variante/);
+  assert.match(p, /Schlage DREI unterschiedliche Routen vor/);
   assert.match(p, /Unterkunft: Hostel/);
 });
 
@@ -139,4 +140,26 @@ test('cost check: prompt lists the route, answer is cleaned per stop', () => {
   assert.deepEqual(r[0].cost.bed, [10, 20]);
   assert.equal(r[1].cost, null);
   assert.equal(r[1].transfer.hours, 20);
+});
+
+test('stop plan follows length and pace; long trips get fewer variants so the answer stays short', () => {
+  const week = P.stopPlan({ days: 7, pace: 'balanced' });
+  const year = P.stopPlan({ days: 365, pace: 'balanced' });
+  const fast = P.stopPlan({ days: 365, pace: 'intense' });
+  assert.ok(week.max <= 4 && week.variants === 3);
+  assert.ok(year.min > 40 && year.variants === 1);
+  assert.ok(fast.min <= fast.max && fast.max <= 80);
+  assert.match(P.buildPlanPrompt({ days: 365, pace: 'balanced' }, { lang: 'de' }), /Schlage EINE durchdachte Route vor/);
+});
+
+test('reader copes with pretty-printed JSON, arrays, fences, prose and nested stop objects', () => {
+  const v = { title: 'A', stops: [{ name: 'Lima', country: 'PE', nights: 2, transfer: null, cost: { bed: [1, 2], food: [1, 2], local: [1, 2], extras: [] } }] };
+  const pretty = JSON.stringify(v, null, 2);
+  assert.equal(P.parseAnswer(pretty).length, 1);
+  assert.equal(P.parseAnswer('Hier [1] die Routen:\n```json\n[' + pretty + ',' + pretty + ']\n```').length, 2);
+  assert.equal(P.parseAnswer(JSON.stringify({ variants: [v, v, v] }, null, 2)).length, 3);
+  const part = P.parseVariantLines('{"variants": [\n' + pretty + ',\n{"title":"B","stops":[{"name":"Cusco","country":"PE","nights":3,"transfer":{"mode":"bus","h":20,"eur":[30,50]}},{"name":"Pu');
+  assert.equal(part.variants.length, 1);
+  assert.equal(part.writing.title, 'B');
+  assert.equal(part.writing.stops[0].transfer.hours, 20);
 });
