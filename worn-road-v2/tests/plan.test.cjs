@@ -1,0 +1,77 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const C = require('../core.js');
+const P = require('../plan-core.js');
+const countries = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'countries.json'), 'utf8'));
+const places = C.parsePlaces('Cusco\tPE\t-13.522\t-71.967\t312\nLima\tPE\t-12.043\t-77.028\t7737\nPuno\tPE\t-15.840\t-70.022\t116\nLa Paz\tBO\t-16.500\t-68.150\t812\nLa Paz\tMX\t24.142\t-110.31\t172\n');
+
+const form = { start: '2027-03-01', days: 16, travelers: 1, style: 'hostel', pace: 'balanced', offbeat: 'medium', target: 2000, cap: 2500, outbound: 0, returnTrip: 0, reserve: 0, interests: ['nature'] };
+const variant = P.cleanVariant({
+  title: 'Anden', idea: 'x', stops: [
+    { name: 'Lima', country: 'pe', lat: -12, lon: -77, nights: 3, offbeat: false, climateFit: 4 },
+    { name: 'Cusco', country: 'PE', lat: -13.5, lon: -72, nights: 5, offbeat: false, climateFit: 4 },
+    { name: 'Puno', country: 'PE', nights: 2, offbeat: true, climateFit: 3 },
+    { name: 'La Paz', country: 'BO', lat: -16.5, lon: -68.1, nights: 4, offbeat: false, climateFit: 3 },
+    { name: 'Nowhere Village', country: 'BO', nights: 2 }
+  ]
+});
+
+test('prompt carries the wishes, the daily budget and the JSON format', () => {
+  const p = P.buildPlanPrompt({ ...form, where: 'Peru und Bolivien', outbound: 600, returnTrip: 600, reserve: 200 }, { lang: 'de', today: '2026-11-29' });
+  assert.match(p, /Peru und Bolivien/);
+  assert.match(p, /Heute ist 2026-11-29/);
+  assert.match(p, /etwa 38 EUR pro Person und Tag/); // (2000-1400)/16
+  assert.match(p, /"variants"/);
+  assert.match(p, /Unterkunft: Hostel/);
+});
+
+test('clean variants: codes upper-cased, junk dropped, limits applied', () => {
+  assert.equal(variant.stops[0].country, 'PE');
+  assert.equal(variant.stops[2].lat, null);
+  assert.equal(P.cleanVariants({ variants: [{ stops: [] }, { title: 'ok', stops: [{ name: 'Lima' }] }] }).length, 1);
+  assert.equal(P.cleanVariants({ variant: { title: 'one', stops: [{ name: 'Lima' }] } }).length, 1);
+  assert.deepEqual(P.cleanVariants('nonsense'), []);
+});
+
+test('resolve: place list wins, country disambiguates, far-off match falls back to Claude coordinates', () => {
+  assert.equal(P.resolveStop({ name: 'La Paz', country: 'BO', lat: null, lon: null }, places).lat, -16.5);
+  assert.equal(P.resolveStop({ name: 'La Paz', country: 'MX', lat: null, lon: null }, places).cc, 'MX');
+  const far = P.resolveStop({ name: 'Cusco', country: 'PE', lat: 10, lon: 10 }, places);
+  assert.equal(far.aiCoords, true);
+  assert.equal(P.resolveStop({ name: 'Nowhere', country: 'BO', lat: null, lon: null }, places), null);
+});
+
+test('evaluate: unresolved stops are reported, budget and pace are checked', () => {
+  const e = P.evaluate(variant, form, places, { countries, lang: 'de' });
+  assert.deepEqual(e.unresolved, ['Nowhere Village']);
+  assert.equal(e.trip.stops.length, 4);
+  assert.ok(e.days >= 14);
+  assert.ok(e.score > 0 && e.score <= 100);
+  assert.ok(e.issues.some(i => i.includes('Nowhere Village')));
+});
+
+test('evaluate: over the cap is a named issue with the amount to save', () => {
+  const e = P.evaluate(variant, { ...form, target: 100, cap: 200 }, places, { countries, lang: 'de' });
+  assert.equal(e.fit, 'over-cap');
+  assert.match(e.issues[0], /Obergrenze/);
+  assert.equal(e.parts.budget, 0);
+});
+
+test('refine prompt includes the issues and the wish', () => {
+  const p = P.buildRefinePrompt(form, variant, ['zu teuer'], 'mehr Natur', { lang: 'de', today: '2026-11-29' });
+  assert.match(p, /zu teuer/);
+  assert.match(p, /mehr Natur/);
+  assert.match(p, /"variant"/);
+});
+
+test('variantToTrip reuses existing stops so bookings survive', () => {
+  const kept = { id: 'stop-keep', place: { name: 'Cusco', cc: 'PE', lat: -13.522, lon: -71.967 }, nights: 9, bookedLodging: 200, fixedArrival: null, dailyOverride: null, lodgingFree: false, note: 'mine' };
+  const { trip } = P.variantToTrip(variant, form, places, p => (p.name === 'Cusco' ? kept : null));
+  const c = trip.stops.find(s => s.id === 'stop-keep');
+  assert.equal(c.bookedLodging, 200);
+  assert.equal(c.nights, 5);
+  assert.equal(c.note, 'mine');
+});

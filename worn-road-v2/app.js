@@ -17,7 +17,7 @@
   let places = null, placesLoading = null;
   let trips = {};
   let activeId = ls.get('twr2-active');
-  const ui = { open: {}, query: '', results: [], custom: false, customErr: '', confirmDelete: false, loaded: false, dbSlow: false };
+  const ui = { open: {}, query: '', results: [], custom: false, customErr: '', confirmDelete: false, loaded: false, dbSlow: false, view: 'trip' };
   const store = { mode: 'pending', db: null, uid: null, col: null };
   const dirty = new Set();
   const writing = {};
@@ -77,13 +77,14 @@
     const t = active();
     const app = $('app');
     if (!ui.loaded && store.mode === 'pending') { app.innerHTML = `<p class="muted" style="padding-block:48px">${esc(T.loading)}</p>`; return; }
+    if (ui.view === 'plan') { app.innerHTML = planView(); return; }
     if (!t) { app.innerHTML = emptyView(); return; }
     const b = C.budget(t, ctx());
     app.innerHTML = summaryView(t, b) + `<div class="grid"><section id="route" aria-labelledby="route-h">${routeView(t, b)}</section><aside class="side"><section aria-label="Map">${mapView(t, b)}</section><section id="budget" aria-labelledby="budget-h">${budgetView(t, b)}</section></aside></div><section id="trip" aria-labelledby="trip-h" style="padding-bottom:32px">${tripView(t)}</section>`;
   }
 
   function renderChrome() {
-    $('nav').innerHTML = active() ? `<a href="#route">${esc(T.navRoute)}</a><a href="#budget">${esc(T.navBudget)}</a><a href="#trip">${esc(T.navTrip)}</a>` : '';
+    $('nav').innerHTML = (active() ? `<a href="#route" data-action="view-trip">${esc(T.navRoute)}</a><a href="#budget" data-action="view-trip">${esc(T.navBudget)}</a><a href="#trip" data-action="view-trip">${esc(T.navTrip)}</a>` : '') + `<a href="#plan" data-action="plan"${ui.view === 'plan' ? ' aria-current="page"' : ''}>${esc(T.navPlan)}</a>`;
     const sel = $('trip-select');
     const list = Object.values(trips).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
     sel.hidden = list.length === 0;
@@ -96,7 +97,7 @@
   // ---------- views ----------
   function emptyView() {
     return `<div class="empty"><div><h1>${esc(T.emptyTitle)}</h1><p>${esc(T.emptyText)}</p>
-      <div class="actions"><button class="btn primary" type="button" data-action="new-trip">${esc(T.newTrip)}</button>
+      <div class="actions"><button class="btn primary" type="button" data-action="plan">${esc(T.planCta)}</button><button class="btn" type="button" data-action="new-trip">${esc(T.newTrip)}</button>
       <button class="btn" type="button" data-action="import">${esc(T.importTrip)}</button>
       <button class="btn" type="button" data-action="example">${esc(T.example)}</button></div>
       <p class="small">${esc(T.emptyImportHint)}</p></div>
@@ -138,7 +139,7 @@
       if (it.leg) rows.push(legView(t, it));
       rows.push(stopView(t, it, b.perStop[i], sch));
     });
-    return `<header><h2 id="route-h">${esc(T.routeTitle)}</h2><span class="small muted">${esc(T.endHint)}</span></header>
+    return `<header><h2 id="route-h">${esc(T.routeTitle)}</h2><span class="small muted">${esc(T.endHint)}</span><button class="btn" type="button" data-action="plan" data-current="1">${esc(T.planFromTrip)}</button></header>
       <ol class="road">${rows.join('')}</ol>${addView(t)}`;
   }
 
@@ -157,7 +158,7 @@
     const links = it.arrival && it.nights > 0 ? C.links('stay', s.place, null, { checkin: it.arrival, checkout: C.addDays(it.arrival, it.nights + it.waitNights), travelers: t.travelers, lang, countryName }) : C.links('stay', s.place, null, { lang, countryName });
     return `<li class="stop${isEnd ? ' end' : ''}" id="s-${esc(id)}"><div class="post num" aria-hidden="true">${it.index + 1}</div>
       <div class="card"><div class="stop-head"><h3>${esc(s.place.name)}</h3><span class="cc">${esc(countryName(s.place.cc))}</span>
-      <span class="lvl" title="${esc(T.priceLevel)} ${it.level}/5">${dots(it.level)}</span></div>
+      <span class="lvl" title="${esc(T.priceLevel)} ${it.level}/5">${dots(it.level)}</span>${s.place.aiCoords ? `<span class="tag" title="${esc(T.aiCoords)}">${esc(T.aiCoords)}</span>` : ''}</div>
       <div class="stop-line"><span class="dates">${dates}</span>
       <span class="stepper"><button type="button" data-action="nights" data-id="${esc(id)}" data-d="-1" aria-label="−1 ${esc(T.night)}">−</button><input id="n-${esc(id)}" type="number" min="0" max="365" value="${it.nights}" data-field="nights" data-id="${esc(id)}" aria-label="${esc(T.nights)}"><button type="button" data-action="nights" data-id="${esc(id)}" data-d="1" aria-label="+1 ${esc(T.night)}">+</button><span>${esc(it.nights === 1 ? T.night : T.nights)}</span></span>
       <span class="cost"><span class="money">${esc(range(cost.stay))}</span> ${tags.join('')}</span>
@@ -254,7 +255,7 @@
     return `<header><h2 id="trip-h">${esc(T.tripTitle)}</h2></header><div class="panel"><div class="settings">
       <label class="field"><span>${esc(T.tripName)}</span><input id="t-name" type="text" maxlength="80" value="${esc(t.name)}" data-trip="name"></label>
       <label class="field"><span>${esc(T.start)}</span><input id="t-start" type="date" value="${esc(t.start || '')}" data-trip="start"></label>
-      <label class="field"><span>${esc(T.travelers)}</span><input id="t-trav" type="number" min="1" max="12" value="${t.travelers}" data-trip="travelers"></label>
+      <label class="field"><span>${esc(T.travelersLabel)}</span><input id="t-trav" type="number" min="1" max="12" value="${t.travelers}" data-trip="travelers"></label>
       <label class="field"><span>${esc(T.style)}</span><select id="t-style" data-trip="style">${C.STYLES.map(s => `<option value="${s}"${t.style === s ? ' selected' : ''}>${esc(T.styles[s])}</option>`).join('')}</select></label>
       <label class="field"><span>${esc(T.targetBudget)}</span><input id="t-target" type="number" min="0" step="50" value="${esc(bd.target ?? '')}" data-trip="target"></label>
       <label class="field"><span>${esc(T.capBudget)}</span><input id="t-cap" type="number" min="0" step="50" value="${esc(bd.cap ?? '')}" data-trip="cap"></label>
@@ -301,6 +302,7 @@
     ls.set('twr2-active', activeId);
     queueSave(trip.id);
     ui.confirmDelete = false;
+    ui.view = 'trip';
     render();
   }
   function blankTrip() {
@@ -325,7 +327,8 @@
     const el = e.target.closest('[data-action]');
     if (!el) return;
     const a = el.dataset.action, id = el.dataset.id;
-    if (a === 'lang') { lang = el.dataset.lang; T = I[lang]; ls.set('twr2-lang', lang); render(); return; }
+    if (a === 'lang') { lang = el.dataset.lang; T = I[lang]; ls.set('twr2-lang', lang); reevaluate(); render(); return; }
+    if (planClick(a, el, e)) return;
     if (a === 'new-trip') { createTrip(blankTrip()); return; }
     if (a === 'example') { createTrip(exampleTrip()); return; }
     if (a === 'import') { $('file-import').value = ''; $('file-import').click(); return; }
@@ -396,6 +399,7 @@
 
   let searchTimer = 0;
   document.addEventListener('input', e => {
+    if (e.target.dataset && e.target.dataset.pf) { planInput(e.target); return; }
     if (e.target.id !== 'search') return;
     ui.query = e.target.value;
     clearTimeout(searchTimer);
@@ -573,6 +577,244 @@
     if (dirty.size) flush();
   }
 
+  // ---------- route proposals (stage 2) ----------
+  const P = window.WornPlan;
+  const plan = { sample: null, checked: false, form: null, running: false, ctl: null, phase: '', error: '', variants: [], evals: [], basedOn: null, refining: -1, feedback: {} };
+  try {
+    const saved = JSON.parse(ls.get('twr2-plan') || 'null');
+    if (saved && saved.form && Array.isArray(saved.variants)) { plan.form = saved.form; plan.variants = saved.variants.map(P.cleanVariant).filter(Boolean); plan.basedOn = saved.basedOn || null; }
+  } catch (e) { /* no saved proposals */ }
+
+  function planDefaults() {
+    const t = active();
+    const f = { text: '', where: '', start: '', days: 30, from: '', to: '', travelers: 1, style: 'hostel', pace: 'balanced', offbeat: 'medium', interests: ['nature', 'culture'],
+      nightBus: true, flights: true, target: '', cap: '', outbound: '', returnTrip: '', reserve: '', must: '', avoid: '', fixed: '', useCurrent: false };
+    const d = new Date(); d.setUTCMonth(d.getUTCMonth() + 2, 1); f.start = d.toISOString().slice(0, 10);
+    if (t) {
+      const sch = C.schedule(t, ctx());
+      Object.assign(f, { start: t.start || f.start, travelers: t.travelers, style: t.style, target: t.budget.target ?? '', cap: t.budget.cap ?? '', reserve: t.budget.reserve ?? '', useCurrent: t.stops.length > 0 });
+      if (sch.days) f.days = sch.days;
+      const fx = k => { const x = t.fixed.find(y => y.key === k); return x && x.amount !== null ? x.amount : ''; };
+      f.outbound = fx('outbound'); f.returnTrip = fx('return');
+    }
+    return f;
+  }
+  function savePlan() { ls.set('twr2-plan', JSON.stringify({ form: plan.form, variants: plan.variants, basedOn: plan.basedOn })); }
+  function reevaluate() {
+    if (!plan.form || !plan.variants.length) { plan.evals = []; return; }
+    plan.evals = plan.variants.map(v => P.evaluate(v, formForCalc(), places, { countries, lang }));
+  }
+  const formForCalc = () => ({ ...plan.form, days: Number(plan.form.days) || null, travelers: Number(plan.form.travelers) || 1 });
+
+  function planView() {
+    if (!plan.form) plan.form = planDefaults();
+    const f = plan.form;
+    const t = active();
+    if (plan.variants.length && !plan.evals.length) {
+      if (places) reevaluate(); else loadPlaces().then(() => { reevaluate(); render(); });
+    }
+    const field = (k, type, extra) => `<label class="field"><span>${esc(T.pf[k])}</span><input id="pf-${k}" type="${type}" data-pf="${k}" value="${esc(f[k] ?? '')}" ${extra || ''}></label>`;
+    const seg = (k, opts, names) => `<div class="field"><span>${esc(T.pf[k])}</span><div class="seg" role="group" aria-label="${esc(T.pf[k])}">${opts.map(o => `<button type="button" data-action="pf-set" data-k="${k}" data-v="${o}" aria-pressed="${f[k] === o}">${esc(names[o])}</button>`).join('')}</div></div>`;
+    const perDay = P.dailyBudget(formForCalc());
+    const disabled = plan.running ? 'disabled' : '';
+    const form = `<form class="panel plan-form" id="plan-form" onsubmit="return false">
+      <label class="field full"><span>${esc(T.pf.text)}</span><textarea id="pf-text" data-pf="text" rows="3" maxlength="2000" placeholder="${esc(T.pf.textPh)}">${esc(f.text)}</textarea></label>
+      <div class="plan-grid">
+        <label class="field"><span>${esc(T.pf.where)}</span><input id="pf-where" type="text" data-pf="where" maxlength="300" value="${esc(f.where)}" placeholder="${esc(T.pf.wherePh)}"></label>
+        ${field('start', 'date')}${field('days', 'number', 'min="1" max="730"')}
+        <label class="field"><span>${esc(T.travelersLabel)}</span><input id="pf-travelers" type="number" min="1" max="12" data-pf="travelers" value="${esc(f.travelers)}"></label>
+        ${field('from', 'text', 'maxlength="120"')}${field('to', 'text', 'maxlength="120"')}
+        <label class="field"><span>${esc(T.style)}</span><select id="pf-style" data-pf="style">${C.STYLES.map(s => `<option value="${s}"${f.style === s ? ' selected' : ''}>${esc(T.styles[s])}</option>`).join('')}</select></label>
+      </div>
+      <div class="chips">${seg('pace', ['relaxed', 'balanced', 'intense'], T.paces)}${seg('offbeat', ['low', 'medium', 'high'], T.offbeats)}</div>
+      <div class="field"><span>${esc(T.pf.interests)}</span><div class="chips">${P.INTERESTS.map(i => `<button type="button" class="chip" data-action="pf-interest" data-v="${i}" aria-pressed="${f.interests.includes(i)}">${esc(T.interestNames[i])}</button>`).join('')}</div></div>
+      <div class="chips"><label class="check"><input id="pf-nightBus" type="checkbox" data-pf="nightBus" ${f.nightBus ? 'checked' : ''}>${esc(T.pf.nightBus)}</label><label class="check"><input id="pf-flights" type="checkbox" data-pf="flights" ${f.flights ? 'checked' : ''}>${esc(T.pf.flights)}</label></div>
+      <div class="plan-grid">${field('target', 'number', 'min="0" step="100"')}${field('cap', 'number', 'min="0" step="100"')}${field('outbound', 'number', 'min="0" step="10"')}${field('returnTrip', 'number', 'min="0" step="10"')}${field('reserve', 'number', 'min="0" step="50"')}
+        <div class="field"><span>&nbsp;</span><span class="small muted" id="pf-perday">${perDay !== null ? esc(T.pf.perDay(perDay)) : ''}</span></div></div>
+      <div class="plan-grid">${field('must', 'text', `maxlength="400" placeholder="${esc(T.pf.mustPh)}"`)}${field('avoid', 'text', `maxlength="400" placeholder="${esc(T.pf.avoidPh)}"`)}${field('fixed', 'text', `maxlength="400" placeholder="${esc(T.pf.fixedPh)}"`)}</div>
+      ${t && t.stops.length ? `<label class="check"><input id="pf-useCurrent" type="checkbox" data-pf="useCurrent" ${f.useCurrent ? 'checked' : ''}>${esc(T.pf.useCurrent)} (${esc(t.name || T.untitled)})</label>` : ''}
+      <div class="actions">${plan.running ? `<button class="btn" type="button" data-action="plan-stop">${esc(T.stop)}</button>` : `<button class="btn primary" type="button" data-action="plan-go" ${plan.sample ? '' : 'disabled'}>${esc(plan.variants.length ? T.planAgain : T.planGo)}</button>`}
+      ${t ? `<button class="btn ghost" type="button" data-action="view-trip">${esc(T.backToTrip)}</button>` : ''}</div>
+      ${plan.checked && !plan.sample ? `<p class="note">${esc(T.planUnavailable)}</p>` : ''}
+      <p class="small" id="plan-status" aria-live="polite">${plan.running ? esc(plan.phase) : ''}</p>
+      ${plan.error ? `<p class="note bad">${esc(plan.error)}</p>` : ''}
+    </form>`;
+    const results = plan.variants.length ? `<p class="small muted">${esc(T.aiNote)}</p><div class="variants">${plan.variants.map((v, i) => variantView(v, plan.evals[i], i, disabled)).join('')}</div>` : '';
+    return `<div class="plan"><header class="plan-head"><div class="label">${esc(T.navPlan)}</div><h1>${esc(T.planTitle)}</h1><p class="muted">${esc(T.planIntro)}</p></header>${form}${results}</div>`;
+  }
+
+  function variantView(v, ev, i, disabled) {
+    const letter = 'ABC'[i] || String(i + 1);
+    if (!ev) return `<article class="panel variant"><div class="v-head"><span class="v-letter">${letter}</span><h3>${esc(v.title)}</h3></div><p class="small muted">${esc(T.planChecking)}</p></article>`;
+    const b = ev.budget;
+    const unknownFixed = b.unknown.some(u => u.type === 'fixed');
+    const stats = [
+      `<span class="money"><b>${esc(range(b.total))}</b></span>`,
+      ev.days !== null ? esc(T.daysOf(ev.days, ev.requested)) : '',
+      esc(T.perWeek(ev.hoursPerWeek)), ev.flights ? esc(T.flightsN(ev.flights)) : '',
+      ev.climate !== null ? esc(T.climateAvg(ev.climate)) : '', esc(T.offbeatPct(ev.offbeatShare))
+    ].filter(Boolean).join('<span aria-hidden="true"> · </span>');
+    const stops = v.stops.map((s, k) => `<li><span class="v-n">${k + 1}</span><span><b>${esc(s.name)}</b> <span class="muted">${esc(countryName(s.country))} · ${plural(s.nights, T.night, T.nights)}</span>${s.offbeat ? ' <span class="tag" title="' + esc(T.offbeats.high) + '">◆</span>' : ''}${s.climate ? `<br><span class="small muted">${esc(s.climate)}${s.event ? ' · ' + esc(s.event) : ''}</span>` : (s.event ? `<br><span class="small muted">${esc(s.event)}</span>` : '')}</span></li>`).join('');
+    const issues = ev.issues.length ? `<div class="label">${esc(T.issuesTitle)}</div><ul class="missing small">${ev.issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p class="small" style="color:var(--good)">${esc(T.noIssues)}</p>`;
+    const refining = plan.refining === i;
+    const fb = plan.feedback[i] || '';
+    return `<article class="panel variant" id="variant-${i}">
+      <div class="v-head"><span class="v-letter">${letter}</span><h3>${esc(v.title)}</h3><span class="score" title="${esc(T.scoreParts(ev.parts))}${ev.penalty ? ' · −' + ev.penalty : ''}"><b class="num">${ev.score}</b> ${esc(T.score)}</span></div>
+      ${v.idea ? `<p>${esc(v.idea)}</p>` : ''}
+      <div class="v-stats"><span class="pill ${ev.fit === 'none' ? 'no-target' : ev.fit}">${esc(T.fit[ev.fit])}</span> ${stats}</div>
+      ${unknownFixed ? `<p class="small muted" style="margin:2px 0 0">${esc(T.withoutFixed)}</p>` : ''}
+      <div style="margin-top:10px">${mapView(ev.trip, b)}</div>
+      <ol class="v-stops">${stops}</ol>
+      ${v.why ? `<p class="small">${esc(v.why)}</p>` : ''}
+      ${v.transport ? `<p class="small"><b>${esc(T.transport)}:</b> ${esc(v.transport)}</p>` : ''}
+      ${v.risks ? `<p class="small"><b>${esc(T.risks)}:</b> ${esc(v.risks)}</p>` : ''}
+      ${issues}
+      <div class="actions" style="margin-top:12px"><button class="btn primary" type="button" data-action="apply-new" data-i="${i}" ${disabled}>${esc(T.applyNew)}</button>
+      ${plan.basedOn && trips[plan.basedOn] ? `<button class="btn" type="button" data-action="apply-current" data-i="${i}" ${disabled}>${esc(T.applyCurrent)}</button>` : ''}</div>
+      <div class="refine"><label class="sr" for="fb-${i}">${esc(T.refine)}</label><input id="fb-${i}" type="text" maxlength="600" data-pf="feedback" data-i="${i}" value="${esc(fb)}" placeholder="${esc(T.refinePh)}">
+      <button class="btn" type="button" data-action="refine" data-i="${i}" ${disabled || (plan.sample ? '' : 'disabled')}>${esc(T.refine)}</button></div>
+      ${refining ? `<p class="small" id="refine-status" aria-live="polite">${esc(T.refining)}</p>` : ''}
+    </article>`;
+  }
+
+  function planInput(el) {
+    const k = el.dataset.pf;
+    if (k === 'feedback') { plan.feedback[Number(el.dataset.i)] = el.value; return; }
+    if (!plan.form) plan.form = planDefaults();
+    plan.form[k] = el.type === 'checkbox' ? el.checked : el.value;
+    const pd = document.getElementById('pf-perday');
+    if (pd) { const n = P.dailyBudget(formForCalc()); pd.textContent = n !== null ? T.pf.perDay(n) : ''; }
+  }
+
+  function planClick(a, el, e) {
+    if (a === 'plan') {
+      ui.view = 'plan';
+      if (!plan.form || el.dataset.current) { const keepText = plan.form ? plan.form.text : ''; plan.form = planDefaults(); plan.form.text = keepText; }
+      render(); window.scrollTo(0, 0); return true;
+    }
+    if (a === 'view-trip') {
+      e.preventDefault();
+      ui.view = 'trip';
+      renderNow();
+      const target = el.getAttribute('href') && document.querySelector(el.getAttribute('href'));
+      if (target) target.scrollIntoView(); else window.scrollTo(0, 0);
+      return true;
+    }
+    if (a === 'pf-set') { plan.form[el.dataset.k] = el.dataset.v; render(); return true; }
+    if (a === 'pf-interest') {
+      const v = el.dataset.v, list = plan.form.interests;
+      plan.form.interests = list.includes(v) ? list.filter(x => x !== v) : list.concat(v);
+      render(); return true;
+    }
+    if (a === 'plan-go') { runPlan(); return true; }
+    if (a === 'plan-stop') { if (plan.ctl) plan.ctl.abort(); return true; }
+    if (a === 'apply-new') { applyVariant(Number(el.dataset.i), 'new'); return true; }
+    if (a === 'apply-current') { applyVariant(Number(el.dataset.i), 'current'); return true; }
+    if (a === 'refine') { runRefine(Number(el.dataset.i)); return true; }
+    return false;
+  }
+
+  function sampleMessage(e) {
+    const c = e && e.code;
+    if (c === 'cancelled') return '';
+    if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(c)) return T.planNoAccess;
+    if (c === 'rate_limited') return T.planRateLimited;
+    if (c === 'invalid_json' || c === 'empty_completion') return T.planBadAnswer;
+    if (c === 'refused') return T.planRefused;
+    if (c === 'session_expired') return T.planSession;
+    return T.planFailed;
+  }
+  function setPhase(text) {
+    plan.phase = text;
+    const el = document.getElementById('plan-status');
+    if (el) el.textContent = text;
+  }
+
+  async function runPlan() {
+    const f = plan.form;
+    if (!plan.sample || plan.running) return;
+    if (!String(f.text || '').trim() && !String(f.where || '').trim() && !(f.useCurrent && active())) { plan.error = T.planNeedInput; render(); return; }
+    const t = active();
+    const current = f.useCurrent && t ? t.stops.map(s => ({ name: s.place.name, cc: s.place.cc, nights: s.nights, fixedArrival: s.fixedArrival })) : null;
+    const prompt = P.buildPlanPrompt(formForCalc(), { lang, today: new Date().toISOString().slice(0, 10), current });
+    plan.running = true; plan.error = ''; plan.phase = T.planThinking; plan.ctl = new AbortController();
+    loadPlaces();
+    render();
+    try {
+      const data = await plan.sample.json(prompt, {
+        modelTier: 'complex', signal: plan.ctl.signal, cache: false,
+        onText: ({ text }) => { const n = (text.match(/"title"\s*:/g) || []).length; if (n) setPhase(T.planWriting(Math.min(3, n))); }
+      });
+      const variants = P.cleanVariants(data);
+      if (!variants.length) throw { code: 'invalid_json' };
+      setPhase(T.planChecking);
+      await loadPlaces();
+      plan.variants = variants;
+      plan.basedOn = current ? t.id : null;
+      plan.feedback = {};
+      reevaluate();
+      savePlan();
+    } catch (e) {
+      plan.error = sampleMessage(e);
+    } finally {
+      plan.running = false; plan.ctl = null; plan.phase = '';
+      render();
+    }
+  }
+
+  async function runRefine(i) {
+    const v = plan.variants[i], ev = plan.evals[i];
+    if (!v || !ev || !plan.sample || plan.running) return;
+    const prompt = P.buildRefinePrompt(formForCalc(), v, ev.issues, plan.feedback[i] || '', { lang, today: new Date().toISOString().slice(0, 10) });
+    plan.running = true; plan.refining = i; plan.error = ''; plan.ctl = new AbortController();
+    render();
+    try {
+      const data = await plan.sample.json(prompt, { modelTier: 'complex', signal: plan.ctl.signal, cache: false });
+      const next = P.cleanVariants(data)[0];
+      if (!next) throw { code: 'invalid_json' };
+      await loadPlaces();
+      plan.variants[i] = next;
+      plan.feedback[i] = '';
+      reevaluate();
+      savePlan();
+    } catch (e) {
+      plan.error = sampleMessage(e);
+    } finally {
+      plan.running = false; plan.refining = -1; plan.ctl = null;
+      render();
+      const el = document.getElementById('variant-' + i);
+      if (el) el.scrollIntoView({ block: 'start' });
+    }
+  }
+
+  async function applyVariant(i, mode) {
+    const v = plan.variants[i];
+    if (!v) return;
+    await loadPlaces();
+    const f = formForCalc();
+    if (mode === 'current' && plan.basedOn && trips[plan.basedOn]) {
+      const base = trips[plan.basedOn];
+      const used = new Set();
+      const reuse = place => {
+        const hit = base.stops.find(s => !used.has(s.id) && ((C.fold(s.place.name) === C.fold(place.name) && (!place.cc || s.place.cc === place.cc)) || C.km(s.place, place) < 5));
+        if (hit) used.add(hit.id);
+        return hit || null;
+      };
+      const { trip } = P.variantToTrip(v, f, places, reuse);
+      activeId = base.id; ls.set('twr2-active', activeId);
+      edit(t => { t.stops = trip.stops; });
+      ui.view = 'trip';
+      toast(T.appliedCurrent);
+    } else {
+      const { trip } = P.variantToTrip(v, f, places);
+      trip.updatedAt = new Date().toISOString();
+      createTrip(trip);
+      toast(T.appliedNew);
+    }
+    render();
+    window.scrollTo(0, 0);
+  }
+
   // ---------- misc ----------
   let toastTimer = 0;
   function toast(msg) {
@@ -587,10 +829,14 @@
       const [cRes, lRes] = await Promise.all([fetch('data/countries.json'), fetch('data/land.json')]);
       countries = await cRes.json();
       const rings = await lRes.json();
-      landPath = rings.map(r => 'M' + r.map(([x, y]) => x + ' ' + (-y)).join('L') + 'Z').join('');
+      // Rings that cross the date line (Fiji, Chukotka) jump by ~360°: start a new subpath there instead of drawing across the map.
+      landPath = rings.map(r => r.map(([x, y], i) => (i === 0 || Math.abs(x - r[i - 1][0]) > 180 ? 'M' : 'L') + x + ' ' + (-y)).join('') + 'Z').join('');
     } catch (e) { /* the page still works without names and map */ }
     render();
     connectStore();
+    try { plan.sample = await window.claude?.use?.('sample'); } catch (e) { plan.sample = null; }
+    plan.checked = true;
+    render();
   }
   render();
   boot();

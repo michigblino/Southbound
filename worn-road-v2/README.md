@@ -2,11 +2,14 @@
 
 Weltweiter Routen- und Budgetplaner, Neuaufbau nach dem Konzept vom 29.11.2026. Läuft als Claude-Artifact; Reisen werden privat im Claude-Konto gespeichert (ohne Anmeldung nur im Browser).
 
-**Stufe 1 (dieser Stand):** Orte weltweit suchen oder selbst anlegen, Nächte und feste Termine planen, Transfers und Tageskosten als Spanne schätzen, eigene und gebuchte Preise eintragen, Fixkosten, Ziel und Obergrenze, Karte, Buchungslinks, Deutsch/Englisch, Import des Backups der alten App, Export als Datei.
+**Stufe 2 (KI-Routenvorschlag):** Wünsche grob oder genau beschreiben, Claude schlägt drei Varianten vor (über das Claude-Konto der Person, keine API). Die App setzt jeden Ort auf echte Koordinaten, rechnet Daten, Transfers, Kosten und Tempo nach, vergibt Punkte und meldet Probleme. Varianten lassen sich mit diesen Rückmeldungen überarbeiten und als neue Reise oder in die aktuelle Reise übernehmen (Buchungen bestehender Orte bleiben). Logik in `plan-core.js`.
+
+**Stufe 1:** Orte weltweit suchen oder selbst anlegen, Nächte und feste Termine planen, Transfers und Tageskosten als Spanne schätzen, eigene und gebuchte Preise eintragen, Fixkosten, Ziel und Obergrenze, Karte, Buchungslinks, Deutsch/Englisch, Import des Backups der alten App, Export als Datei.
 
 ## Dateien
 
 - `core.js` – Rechenlogik ohne DOM (Kalender, Budget, Schätzungen, Import, Suche), läuft auch in Node
+- `plan-core.js` – Prompt, Bereinigung der KI-Antwort, Koordinaten, Bewertung (ohne DOM, getestet)
 - `i18n.js` – Texte Deutsch/Englisch
 - `app.js` – Oberfläche und Speicherung
 - `index.html` – Seite (ohne eigenes `<html>`-Gerüst, das ergänzt die Artifact-Plattform)

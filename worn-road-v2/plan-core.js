@@ -1,0 +1,247 @@
+/* The Worn Road v2 – route proposal core (stage 2).
+ * Builds the request for Claude, cleans its answer, places every stop on real
+ * coordinates, turns a proposal into a trip and checks it with WornCore.
+ * Claude proposes; the numbers here decide. Pure functions, no DOM, no network.
+ */
+(function (g) {
+  'use strict';
+  const C = g.WornCore || (typeof require === 'function' ? require('./core.js') : null);
+
+  const PACE = {
+    relaxed: { minNights: 3, hoursPerWeek: 10 },
+    balanced: { minNights: 2, hoursPerWeek: 16 },
+    intense: { minNights: 1, hoursPerWeek: 24 }
+  };
+  const OFFBEAT_SHARE = { low: 0.1, medium: 0.3, high: 0.5 };
+  const INTERESTS = ['nature', 'culture', 'beach', 'festivals', 'food', 'adventure'];
+  const INTEREST_WORDS = {
+    de: { nature: 'Natur und Wandern', culture: 'Städte und Kultur', beach: 'Strand', festivals: 'Feste und Nachtleben', food: 'Essen', adventure: 'Abenteuer' },
+    en: { nature: 'nature and hiking', culture: 'cities and culture', beach: 'beaches', festivals: 'festivals and nightlife', food: 'food', adventure: 'adventure' }
+  };
+  const STYLE_WORDS = {
+    de: { camping: 'Camping', hostel: 'Hostel (Schlafsaal)', budget: 'einfaches Hotel / Privatzimmer', midrange: 'Mittelklassehotel' },
+    en: { camping: 'camping', hostel: 'hostel dorms', budget: 'simple hotels / private rooms', midrange: 'mid-range hotels' }
+  };
+  const PACE_WORDS = {
+    de: { relaxed: 'entspannt (mindestens 3 Nächte pro Ort, viele Ruhetage)', balanced: 'ausgewogen (meist 2–4 Nächte pro Ort)', intense: 'intensiv (auch 1–2 Nächte pro Ort)' },
+    en: { relaxed: 'relaxed (at least 3 nights per place, rest days)', balanced: 'balanced (mostly 2–4 nights per place)', intense: 'intense (1–2 nights per place is fine)' }
+  };
+  const OFFBEAT_WORDS = {
+    de: { low: 'vor allem bekannte Highlights', medium: 'Highlights plus einige Orte abseits der Touristenpfade (etwa ein Drittel)', high: 'viele Orte abseits der Touristenpfade (etwa die Hälfte)' },
+    en: { low: 'mostly well-known highlights', medium: 'highlights plus some places off the tourist trail (about a third)', high: 'many places off the tourist trail (about half)' }
+  };
+
+  const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const int = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null; };
+  const coord = (v, lim) => { const n = Number(v); return Number.isFinite(n) && Math.abs(n) <= lim ? n : null; };
+  const money = v => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Number(v));
+
+  /** Daily amount left for stays and transfers once fixed costs are set aside. */
+  function dailyBudget(form) {
+    const target = money(form.target), days = int(form.days, 1, 730);
+    if (target === null || !days) return null;
+    const fixed = (money(form.outbound) || 0) + (money(form.returnTrip) || 0) + (money(form.reserve) || 0);
+    return Math.max(0, Math.round((target - fixed) / days / Math.max(1, form.travelers | 0)));
+  }
+
+  /** The prompt for three route proposals. `current` is an optional list of stops to build on. */
+  function buildPlanPrompt(form, opts) {
+    const o = opts || {};
+    const lang = o.lang === 'en' ? 'en' : 'de';
+    const L = s => (lang === 'de' ? s.de : s.en);
+    const lines = [];
+    const interests = (form.interests || []).filter(i => INTERESTS.includes(i)).map(i => INTEREST_WORDS[lang][i]);
+    const perDay = dailyBudget(form);
+    lines.push(L({
+      de: 'Du planst Rundreisen für eine Reiseplaner-App. Schlage DREI unterschiedliche Routen vor, die genau zu diesen Wünschen passen. Eine feste Rechenlogik der App prüft danach Daten, Transfers und Kosten. Erfinde keine Orte und keine Verbindungen.',
+      en: 'You plan multi-stop trips for a travel planning app. Propose THREE different routes that fit these wishes exactly. The app’s own calculation then checks dates, transfers and costs. Do not invent places or connections.'
+    }));
+    lines.push('');
+    lines.push(L({ de: 'Heute ist ', en: 'Today is ' }) + (o.today || '') + '.');
+    lines.push(L({ de: '## Wünsche', en: '## Wishes' }));
+    if (form.text) lines.push(L({ de: 'In eigenen Worten: ', en: 'In their own words: ' }) + str(form.text, 2000));
+    if (form.where) lines.push(L({ de: 'Wohin: ', en: 'Where: ' }) + str(form.where, 300));
+    if (form.start) lines.push(L({ de: 'Start: ', en: 'Start: ' }) + form.start);
+    if (form.days) lines.push(L({ de: 'Dauer: ', en: 'Length: ' }) + int(form.days, 1, 730) + L({ de: ' Tage (Summe aller Nächte plus Reisetage soll das treffen)', en: ' days (all nights plus travel days should add up to this)' }));
+    if (form.from) lines.push(L({ de: 'Erster Ort / Ankunft: ', en: 'First place / arrival: ' }) + str(form.from, 120));
+    if (form.to) lines.push(L({ de: 'Letzter Ort / Abflug: ', en: 'Last place / departure: ' }) + str(form.to, 120) + L({ de: ' (als letzter Stopp mit 0 Nächten)', en: ' (as the last stop with 0 nights)' }));
+    lines.push(L({ de: 'Reisende: ', en: 'Travelers: ' }) + (form.travelers || 1));
+    lines.push(L({ de: 'Unterkunft: ', en: 'Accommodation: ' }) + (STYLE_WORDS[lang][form.style] || STYLE_WORDS[lang].hostel));
+    lines.push(L({ de: 'Tempo: ', en: 'Pace: ' }) + PACE_WORDS[lang][form.pace || 'balanced']);
+    if (interests.length) lines.push(L({ de: 'Interessen: ', en: 'Interests: ' }) + interests.join(', '));
+    lines.push(L({ de: 'Abseits der Touristenpfade: ', en: 'Off the beaten track: ' }) + OFFBEAT_WORDS[lang][form.offbeat || 'medium']);
+    lines.push(L({ de: 'Fortbewegung: ', en: 'Getting around: ' }) + [
+      form.nightBus === false ? L({ de: 'keine Nachtbusse', en: 'no night buses' }) : L({ de: 'Nachtbusse in Ordnung', en: 'night buses are fine' }),
+      form.flights === false ? L({ de: 'keine Inlandsflüge', en: 'no domestic flights' }) : L({ de: 'Flüge, wenn der Landweg sehr lang ist', en: 'flights when the overland route is very long' })
+    ].join(', '));
+    if (money(form.target) !== null) lines.push(L({ de: 'Zielbudget all-in: ', en: 'Target budget all-in: ' }) + money(form.target) + ' EUR' + (money(form.cap) !== null ? L({ de: ', harte Obergrenze ', en: ', hard cap ' }) + money(form.cap) + ' EUR' : ''));
+    if (perDay !== null) lines.push(L({ de: `Nach Flügen und Reserve bleiben etwa ${perDay} EUR pro Person und Tag für Unterkunft, Essen, Vor-Ort-Kosten und Transfers. Wähle Länder und Orte, in denen das realistisch reicht.`, en: `After flights and reserve about ${perDay} EUR per person per day remain for accommodation, food, local costs and transfers. Choose countries and places where that realistically works.` }));
+    if (form.must) lines.push(L({ de: 'Muss rein: ', en: 'Must include: ' }) + str(form.must, 400));
+    if (form.avoid) lines.push(L({ de: 'Lieber nicht: ', en: 'Avoid: ' }) + str(form.avoid, 400));
+    if (form.fixed) lines.push(L({ de: 'Feste Termine: ', en: 'Fixed dates: ' }) + str(form.fixed, 400));
+    if (Array.isArray(o.current) && o.current.length) {
+      lines.push('');
+      lines.push(L({ de: '## Bisherige Route (Grundlage)', en: '## Current route (starting point)' }));
+      lines.push(L({ de: 'Behalte diese Orte, solange nichts dagegen spricht. Du darfst Reihenfolge und Nächte ändern, Orte ergänzen und begründet streichen. Feste Ankunftstage bleiben.', en: 'Keep these places unless there is a good reason not to. You may change order and nights, add places and drop places with a reason. Fixed arrival days stay.' }));
+      for (const s of o.current.slice(0, 60)) lines.push(`- ${str(s.name, 120)} (${s.cc || '?'}), ${s.nights} ${L({ de: 'Nächte', en: 'nights' })}${s.fixedArrival ? L({ de: ', fest ab ', en: ', fixed from ' }) + s.fixedArrival : ''}`);
+    }
+    lines.push('');
+    lines.push(L({ de: '## So soll die Route sein', en: '## What a good route looks like' }));
+    lines.push(L({
+      de: '- Klima: Jeder Ort zu einer guten Zeit besuchen. Regenzeit, Monsun, Wirbelsturmsaison, große Hitze oder Kälte und Höhenlagen ohne Akklimatisierung meiden oder klar benennen.\n- Events: Feste und Saisonhighlights, die in die Reisezeit fallen, einplanen und mit Datum nennen.\n- Möglichst viel sehen, aber ohne Hetze: wenig Hin und Her, logische Reihenfolge, Transfers tagsüber wenn möglich.\n- Die drei Varianten sollen sich deutlich unterscheiden, z. B. „Günstig“, „Ausgewogen“ und eine Variante, die die Interessen am stärksten bedient.\n- Sicherheitslage: Gebiete mit ernsten Reisewarnungen meiden. Dein Wissen kann veraltet sein, nenne das bei unsicheren Gegenden.',
+      en: '- Climate: visit each place at a good time. Avoid or clearly flag rainy season, monsoon, hurricane season, extreme heat or cold, and altitude without acclimatisation.\n- Events: include festivals and seasonal highlights that fall within the trip, with dates.\n- See as much as possible without rushing: little backtracking, logical order, daytime transfers where possible.\n- The three variants must differ clearly, e.g. “Budget”, “Balanced” and one that leans hardest into the interests.\n- Safety: avoid areas under serious travel warnings. Your knowledge may be out of date; say so for uncertain areas.'
+    }));
+    lines.push('');
+    lines.push(L({ de: '## Antwortformat', en: '## Reply format' }));
+    lines.push(L({
+      de: 'Antworte NUR mit JSON, ohne weiteren Text, in dieser Form (Texte auf Deutsch, kurz):',
+      en: 'Reply with ONLY JSON, no other text, in this shape (texts in English, short):'
+    }));
+    lines.push('{"variants":[{"title":"…","idea":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","why":"' + L({ de: '2–3 Sätze, warum das passt', en: '2–3 sentences why it fits' }) + '","stops":[{"name":"Cusco","country":"PE","lat":-13.53,"lon":-71.97,"nights":4,"why":"' + L({ de: 'kurz', en: 'short' }) + '","offbeat":false,"climate":"' + L({ de: 'trocken, 5–19 °C', en: 'dry, 5–19 °C' }) + '","climateFit":4,"event":"","fixedDate":null}],"transport":"' + L({ de: 'kurz: wie man reist', en: 'short: how you get around' }) + '","risks":"' + L({ de: 'kurz: worauf achten', en: 'short: what to watch out for' }) + '"}]}');
+    lines.push(L({
+      de: 'Regeln: "country" ist der ISO-3166-Ländercode mit zwei Buchstaben. "name" ist der gängige Ortsname (für Nationalparks oder Regionen der nächste Ort, in dem man übernachtet). "lat"/"lon" in Dezimalgrad. "nights" ganze Zahl. "offbeat" true für Orte abseits der Touristenpfade. "climateFit" 1 (schlecht) bis 5 (ideal) für die Reisezeit. "event" leer oder Name und Datum. "fixedDate" nur bei festen Terminen als JJJJ-MM-TT. Höchstens 25 Stopps pro Variante, in Reisereihenfolge.',
+      en: 'Rules: "country" is the two-letter ISO 3166 code. "name" is the common place name (for national parks or regions, the nearest place you sleep in). "lat"/"lon" in decimal degrees. "nights" a whole number. "offbeat" true for places off the tourist trail. "climateFit" 1 (poor) to 5 (ideal) for the travel dates. "event" empty or name and date. "fixedDate" only for fixed dates, as YYYY-MM-DD. At most 25 stops per variant, in travel order.'
+    }));
+    return lines.join('\n');
+  }
+
+  /** The prompt to rework one variant, with the app's own numbers as feedback. */
+  function buildRefinePrompt(form, variant, issues, feedback, opts) {
+    const o = opts || {};
+    const lang = o.lang === 'en' ? 'en' : 'de';
+    const base = buildPlanPrompt(form, { ...o, current: null });
+    const head = lang === 'de'
+      ? '\n\n## Überarbeiten\nDu hattest diese Variante vorgeschlagen:\n'
+      : '\n\n## Rework\nYou proposed this variant:\n';
+    const plain = { title: variant.title, idea: variant.idea, stops: variant.stops.map(s => ({ name: s.name, country: s.country, nights: s.nights, offbeat: s.offbeat, fixedDate: s.fixedDate })) };
+    const check = (lang === 'de' ? 'Die Rechenlogik der App sagt dazu:\n' : 'The app’s calculation says:\n') + (issues.length ? issues.map(i => '- ' + i).join('\n') : (lang === 'de' ? '- keine Probleme gefunden' : '- no problems found'));
+    const wish = feedback ? (lang === 'de' ? '\nWunsch der reisenden Person: ' : '\nThe traveler asks: ') + str(feedback, 600) : '';
+    const fmt = lang === 'de'
+      ? '\nÜberarbeite NUR diese eine Variante, behebe die Punkte und erfülle den Wunsch. Antworte NUR mit JSON in der Form {"variant":{…}} mit denselben Feldern wie oben.'
+      : '\nRework ONLY this one variant, fix the points and meet the request. Reply with ONLY JSON shaped {"variant":{…}} with the same fields as above.';
+    return base + head + JSON.stringify(plain) + '\n' + check + wish + fmt;
+  }
+
+  /** Clean one variant from Claude's answer. Returns null when nothing usable is left. */
+  function cleanVariant(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const stops = (Array.isArray(raw.stops) ? raw.stops : []).slice(0, 30).map(s => {
+      if (!s || typeof s !== 'object') return null;
+      const name = str(s.name, 120);
+      if (!name) return null;
+      const cc = typeof s.country === 'string' && /^[A-Za-z]{2}$/.test(s.country.trim()) ? s.country.trim().toUpperCase() : '';
+      return {
+        name, country: cc, lat: coord(s.lat, 90), lon: coord(s.lon, 180),
+        nights: int(s.nights, 0, 180) ?? 2, why: str(s.why, 280), offbeat: s.offbeat === true,
+        climate: str(s.climate, 100), climateFit: int(s.climateFit, 1, 5), event: str(s.event, 160),
+        fixedDate: C.validDate(s.fixedDate) ? s.fixedDate : null
+      };
+    }).filter(Boolean);
+    if (!stops.length) return null;
+    return { title: str(raw.title, 80) || '–', idea: str(raw.idea, 240), why: str(raw.why, 700), transport: str(raw.transport, 500), risks: str(raw.risks, 500), stops };
+  }
+  function cleanVariants(raw) {
+    const list = raw && Array.isArray(raw.variants) ? raw.variants : Array.isArray(raw) ? raw : raw && raw.variant ? [raw.variant] : [];
+    return list.slice(0, 3).map(cleanVariant).filter(Boolean);
+  }
+
+  /** Put a proposed stop on real coordinates from the place list; fall back to Claude's own. */
+  function resolveStop(stop, places) {
+    const names = [stop.name, stop.name.split(/\s*[\/(,]\s*/)[0]].map(C.fold).filter((v, i, a) => v && a.indexOf(v) === i);
+    let hit = null;
+    if (places) {
+      for (const n of names) {
+        hit = places.find(p => p[5] === n && (!stop.country || p[1] === stop.country));
+        if (hit) break;
+      }
+    }
+    const ai = stop.lat !== null && stop.lon !== null ? { lat: stop.lat, lon: stop.lon } : null;
+    if (hit && (!ai || C.km({ lat: hit[2], lon: hit[3] }, ai) <= 150)) {
+      return { name: stop.name, cc: hit[1], lat: hit[2], lon: hit[3], matched: true };
+    }
+    if (ai) return { name: stop.name, cc: stop.country || (hit ? hit[1] : ''), lat: ai.lat, lon: ai.lon, custom: true, aiCoords: true, matched: false };
+    return null;
+  }
+
+  /** Turn a variant into a trip that WornCore can schedule and price. */
+  function variantToTrip(variant, form, places, reuse) {
+    const t = C.newTrip({ name: variant.title, start: form.start, target: money(form.target), cap: money(form.cap), reserve: money(form.reserve) });
+    t.travelers = Math.max(1, Math.min(12, form.travelers | 0 || 1));
+    t.style = C.STYLES.includes(form.style) ? form.style : 'hostel';
+    const unresolved = [];
+    variant.stops.forEach((s, i) => {
+      const place = resolveStop(s, places);
+      if (!place) { unresolved.push(s.name); return; }
+      const keep = reuse ? reuse(place) : null;
+      const stop = keep ? { ...keep } : { id: C.newId('stop'), fixedArrival: null, dailyOverride: null, lodgingFree: false, bookedLodging: null, note: '' };
+      stop.place = keep ? keep.place : { name: place.name, cc: place.cc, lat: place.lat, lon: place.lon, ...(place.custom ? { custom: true } : {}), ...(place.aiCoords ? { aiCoords: true } : {}) };
+      stop.nights = s.nights;
+      if (s.fixedDate && i > 0) stop.fixedArrival = s.fixedDate;
+      if (!keep && s.why) stop.note = s.why.slice(0, 300);
+      t.stops.push(stop);
+    });
+    const out = money(form.outbound), back = money(form.returnTrip);
+    for (const f of t.fixed) {
+      if (f.key === 'outbound') f.amount = out;
+      if (f.key === 'return') f.amount = back;
+    }
+    return { trip: t, unresolved };
+  }
+
+  /** Check a variant: budget, length, pace, climate and off-beat share, plus a score and plain-language issues. */
+  function evaluate(variant, form, places, opts) {
+    const o = opts || {};
+    const { trip, unresolved } = variantToTrip(variant, form, places);
+    const b = C.budget(trip, { countries: o.countries });
+    const sch = b.schedule;
+    const legs = sch.items.filter(it => it.leg).map(it => it.leg);
+    const transferHours = legs.reduce((n, l) => n + l.hours, 0);
+    const days = sch.days;
+    const weeks = Math.max(1, (days || 0) / 7);
+    const hoursPerWeek = transferHours / weeks;
+    const flights = legs.filter(l => l.mode === 'flight').length;
+    const fits = variant.stops.map(s => s.climateFit).filter(Number.isFinite);
+    const climate = fits.length ? fits.reduce((a, c) => a + c, 0) / fits.length : null;
+    const offbeatShare = variant.stops.length ? variant.stops.filter(s => s.offbeat).length / variant.stops.length : 0;
+    const requested = int(form.days, 1, 730);
+    const target = money(form.target), cap = money(form.cap);
+    const [low, high] = b.total;
+    let fit;
+    if (target === null && cap === null) fit = 'none';
+    else if (target !== null && high <= target) fit = 'within';
+    else if (cap !== null && low > cap) fit = 'over-cap';
+    else if (cap !== null && high > cap) fit = 'risk-cap';
+    else fit = 'over-target';
+    const pace = PACE[form.pace] || PACE.balanced;
+    const parts = {
+      budget: { within: 40, 'over-target': 25, 'risk-cap': 12, 'over-cap': 0, none: 30 }[fit],
+      climate: climate === null ? 15 : Math.round(climate / 5 * 25),
+      experience: Math.round(15 * Math.max(0, 1 - Math.abs(offbeatShare - (OFFBEAT_SHARE[form.offbeat] ?? 0.3)) * 2)),
+      pace: Math.round(20 * Math.max(0, Math.min(1, 1 - (hoursPerWeek - pace.hoursPerWeek) / pace.hoursPerWeek)))
+    };
+    let penalty = 0;
+    if (requested && days !== null) penalty += Math.min(15, Math.round(Math.abs(days - requested) / requested * 50));
+    const late = sch.notes.filter(n => n.type === 'late');
+    penalty += Math.min(15, late.length * 8);
+    penalty += Math.min(10, unresolved.length * 5);
+    const score = Math.max(0, parts.budget + parts.climate + parts.experience + parts.pace - penalty);
+    const lang = o.lang === 'en' ? 'en' : 'de';
+    const eur = n => Math.round(n).toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB') + ' EUR';
+    const issues = [];
+    const D = lang === 'de';
+    if (fit === 'over-cap') issues.push(D ? `Kosten ${eur(low)}–${eur(high)} liegen über der Obergrenze von ${eur(cap)}. Um mindestens ${eur(low - cap)} günstiger machen.` : `Cost ${eur(low)}–${eur(high)} is above the cap of ${eur(cap)}. Make it at least ${eur(low - cap)} cheaper.`);
+    else if (fit === 'risk-cap') issues.push(D ? `Kosten ${eur(low)}–${eur(high)} können die Obergrenze von ${eur(cap)} reißen. Etwa ${eur(high - cap)} einsparen.` : `Cost ${eur(low)}–${eur(high)} may exceed the cap of ${eur(cap)}. Save about ${eur(high - cap)}.`);
+    else if (fit === 'over-target') issues.push(D ? `Kosten ${eur(low)}–${eur(high)} liegen über dem Ziel von ${eur(target)}.` : `Cost ${eur(low)}–${eur(high)} is above the target of ${eur(target)}.`);
+    if (requested && days !== null && Math.abs(days - requested) > Math.max(3, requested * 0.08)) issues.push(D ? `Die Route dauert ${days} statt ${requested} Tage.` : `The route takes ${days} instead of ${requested} days.`);
+    if (hoursPerWeek > pace.hoursPerWeek * 1.15) issues.push(D ? `Rund ${Math.round(hoursPerWeek)} Stunden Transfer pro Woche, gewünscht sind höchstens etwa ${pace.hoursPerWeek}.` : `About ${Math.round(hoursPerWeek)} hours of transfers per week; the wish is about ${pace.hoursPerWeek} at most.`);
+    for (const n of late) issues.push(D ? `Fester Termin am ${n.fixed} wird um ${n.days} Tage verpasst.` : `The fixed date ${n.fixed} is missed by ${n.days} days.`);
+    if (unresolved.length) issues.push(D ? `Ohne Koordinaten, nicht eingeplant: ${unresolved.join(', ')}.` : `No coordinates, left out: ${unresolved.join(', ')}.`);
+    const lowClimate = variant.stops.filter(s => s.climateFit !== null && s.climateFit <= 2).map(s => s.name);
+    if (lowClimate.length) issues.push(D ? `Schlechte Reisezeit laut Vorschlag: ${lowClimate.join(', ')}.` : `Poor time to visit according to the proposal: ${lowClimate.join(', ')}.`);
+    return { trip, budget: b, days, requested, transferHours: Math.round(transferHours), hoursPerWeek: Math.round(hoursPerWeek), flights, climate, offbeatShare, fit, score, parts, penalty, issues, unresolved };
+  }
+
+  const api = { PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, resolveStop, variantToTrip, evaluate };
+  g.WornPlan = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
