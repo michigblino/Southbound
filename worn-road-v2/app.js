@@ -60,6 +60,7 @@
       const focusId = document.activeElement && document.activeElement.id;
       const scrollY = window.scrollY;
       renderNow();
+      if (window.WornGlobe) window.WornGlobe.mount();
       if (focusId) {
         const el = document.getElementById(focusId);
         if (el && el !== document.activeElement) {
@@ -73,6 +74,7 @@
 
   function renderNow() {
     document.documentElement.lang = lang;
+    if (window.WornGlobe) window.WornGlobe.setTexts({ zoomIn: T.globeIn, zoomOut: T.globeOut, reset: T.globeReset, full: T.globeFull, close: T.close });
     renderChrome();
     const t = active();
     const app = $('app');
@@ -80,7 +82,7 @@
     if (ui.view === 'plan') { app.innerHTML = planView(); return; }
     if (!t) { app.innerHTML = emptyView(); return; }
     const b = C.budget(t, ctx());
-    app.innerHTML = summaryView(t, b) + `<div class="grid"><section id="route" aria-labelledby="route-h">${routeView(t, b)}</section><aside class="side"><section aria-label="Map">${mapView(t, b)}</section><section id="safety" aria-labelledby="safety-h">${safetyPanel(t)}</section><section id="budget" aria-labelledby="budget-h">${budgetView(t, b)}</section></aside></div><section id="trip" aria-labelledby="trip-h" style="padding-bottom:32px">${tripView(t)}</section>`;
+    app.innerHTML = summaryView(t, b) + `<div class="grid"><section id="route" aria-labelledby="route-h">${routeView(t, b)}</section><aside class="side"><section aria-label="Map">${mapView(t, b)}${window.WornGlobe && window.WornGlobe.available && t.stops.length ? `<p class="map-hint">${esc(T.globeHint)}</p>` : ''}</section><section id="safety" aria-labelledby="safety-h">${safetyPanel(t)}</section><section id="budget" aria-labelledby="budget-h">${budgetView(t, b)}</section></aside></div><section id="trip" aria-labelledby="trip-h" style="padding-bottom:32px">${tripView(t)}</section>`;
   }
 
   function renderChrome() {
@@ -222,8 +224,18 @@
 
   // Map: equirectangular, land from Natural Earth, framed on the route.
   let landPath = '';
-  function mapView(t, b) {
+  function mapView(t, b, key) {
     const pts = t.stops.map(s => s.place);
+    if (pts.length >= 1 && window.WornGlobe && window.WornGlobe.available) {
+      const items = b.schedule.items;
+      const entry = {
+        label: T.routeTitle + ': ' + pts.map(p => p.name).join(' → '),
+        points: items.map((it, i) => ({ name: it.stop.place.name, lat: it.stop.place.lat, lon: it.stop.place.lon, end: i === items.length - 1 && it.nights === 0 && i > 0,
+          info: [plural(it.nights + it.waitNights, T.night, T.nights), it.arrival ? shortDate(it.arrival) : ''].filter(Boolean).join(' · ') })),
+        legs: items.filter(it => it.leg).map(it => ({ a: [it.leg.from.place.lon, it.leg.from.place.lat], b: [it.leg.to.place.lon, it.leg.to.place.lat], fly: it.leg.mode === 'flight' }))
+      };
+      return window.WornGlobe.html(key || ('trip-' + t.id), entry);
+    }
     if (pts.length < 2 || !landPath) return `<div class="map" style="display:grid;place-items:center;padding:16px"><span class="small muted" style="text-align:center">${esc(T.mapEmpty)}</span></div>`;
     let minX = Math.min(...pts.map(p => p.lon)), maxX = Math.max(...pts.map(p => p.lon));
     let minY = Math.min(...pts.map(p => -p.lat)), maxY = Math.max(...pts.map(p => -p.lat));
@@ -753,7 +765,7 @@
       ${course ? `<span class="v-course small muted">${esc(course)}</span>` : ''}
     </button>
     ${safetyTags(ccs) ? `<div class="v-safety">${safetyTags(ccs)}</div>` : ''}
-    ${jobRunning(i) ? `<div class="live v-progress" id="job-live-${i}">${jobLiveHtml(i)}</div>` : ev ? `<div class="v-map">${mapView(ev.trip, ev.budget)}</div>` : ''}
+    ${jobRunning(i) ? `<div class="live v-progress" id="job-live-${i}">${jobLiveHtml(i)}</div>` : ev ? `<div class="v-map">${mapView(ev.trip, ev.budget, 'var-' + i + '-' + v.stops.length)}</div>` : ''}
     ${plan.jobs[i] && plan.jobs[i].phase === 'error' ? `<p class="note bad">${esc(plan.jobs[i].error || T.planFailed)} <button class="btn small" type="button" data-action="detail" data-i="${i}" ${plan.running ? 'disabled' : ''}>${esc(T.retry)}</button></p>` : ''}`;
     if (!open) return `<article class="panel variant" id="variant-${i}">${summary}</article>`;
     let body;
@@ -1300,6 +1312,7 @@
       const [cRes, lRes] = await Promise.all([fetch('data/countries.json'), fetch('data/land.json')]);
       countries = await cRes.json();
       const rings = await lRes.json();
+      if (window.WornGlobe) window.WornGlobe.setLand(rings);
       // Rings that cross the date line (Fiji, Chukotka) jump by ~360°: start a new subpath there instead of drawing across the map.
       landPath = rings.map(r => r.map(([x, y], i) => (i === 0 || Math.abs(x - r[i - 1][0]) > 180 ? 'M' : 'L') + x + ' ' + (-y)).join('') + 'Z').join('');
     } catch (e) { /* the page still works without names and map */ }

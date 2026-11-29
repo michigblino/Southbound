@@ -60,7 +60,7 @@
     exportFailed: 'Export abgebrochen.', exportUnavailable: 'Export ist hier nicht verfügbar.',
     untitled: 'Reise ohne Namen', exampleName: 'Beispiel: Balkan im Frühling',
     language: 'Sprache', sources: 'Ortsdaten: GeoNames (CC BY 4.0) · Länder: mledoze/countries (ODbL) · Karte: Natural Earth',
-    links: { booking: 'Booking.com', hostelworld: 'Hostelworld', wikivoyage: 'Wikivoyage', maps: 'Karte', rome2rio: 'Rome2rio', flights: 'Google Flüge', worldpackers: 'Worldpackers', workaway: 'Workaway' },
+    links: { booking: 'Booking.com', hostelworld: 'Hostelworld', wikivoyage: 'Wikivoyage', maps: 'Karte', photos: 'Bilder', rome2rio: 'Rome2rio', flights: 'Google Flüge', worldpackers: 'Worldpackers', workaway: 'Workaway' },
     weekday: ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'],
     navPlan: 'Planen', planCta: 'Route vorschlagen lassen', planFromTrip: 'KI-Vorschlag',
     planTitle: 'Route vorschlagen',
@@ -145,6 +145,7 @@
     safetyReplan: 'Route mit diesen Hinweisen neu planen', safetyReplanText: list => `Meine bisherige Route sicherer machen: ${list} wegen aktueller Hinweise des Auswärtigen Amts meiden oder ersetzen, sonst möglichst viel beibehalten.`,
     safetyNoClaude: 'Es gibt Hinweise für Länder dieser Route. Die Einzelprüfung der Orte braucht Claude und geht nur in claude.ai.',
     cloudReadOnly: 'Speichern im Claude-Konto ist für dich hier nicht freigegeben. Deine Reisen werden in diesem Browser gespeichert.',
+    globeIn: 'Hineinzoomen', globeOut: 'Herauszoomen', globeReset: 'Route zeigen', globeFull: 'Vollbild', globeHint: 'Ziehen zum Drehen, Finger spreizen oder +/− zum Zoomen, Ort antippen für den Namen.',
     mapEmpty: 'Die Karte zeigt deine Route, sobald zwei Orte drin sind.'
   };
   const en = {
@@ -201,7 +202,7 @@
     exportFailed: 'Export cancelled.', exportUnavailable: 'Export isn’t available here.',
     untitled: 'Untitled trip', exampleName: 'Example: the Balkans in spring',
     language: 'Language', sources: 'Places: GeoNames (CC BY 4.0) · Countries: mledoze/countries (ODbL) · Map: Natural Earth',
-    links: { booking: 'Booking.com', hostelworld: 'Hostelworld', wikivoyage: 'Wikivoyage', maps: 'Map', rome2rio: 'Rome2rio', flights: 'Google Flights', worldpackers: 'Worldpackers', workaway: 'Workaway' },
+    links: { booking: 'Booking.com', hostelworld: 'Hostelworld', wikivoyage: 'Wikivoyage', maps: 'Map', photos: 'Photos', rome2rio: 'Rome2rio', flights: 'Google Flights', worldpackers: 'Worldpackers', workaway: 'Workaway' },
     weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     navPlan: 'Plan', planCta: 'Get route ideas', planFromTrip: 'AI proposal',
     planTitle: 'Propose a route',
@@ -286,6 +287,7 @@
     safetyReplan: 'Replan the route with this advice', safetyReplanText: list => `Make my current route safer: avoid or replace ${list} because of current German Foreign Office advice, keep as much as possible otherwise.`,
     safetyNoClaude: 'There is advice for countries on this route. Checking the individual places needs Claude and only works in claude.ai.',
     cloudReadOnly: 'Saving to your Claude account is not enabled for you here. Your trips are saved in this browser.',
+    globeIn: 'Zoom in', globeOut: 'Zoom out', globeReset: 'Show route', globeFull: 'Full screen', globeHint: 'Drag to turn, pinch or +/− to zoom, tap a place for its name.',
     mapEmpty: 'The map shows your route once it has two places.'
   };
   g.WornI18n = { de, en };

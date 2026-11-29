@@ -332,6 +332,7 @@
       out.push({ id: 'hostelworld', url: 'https://www.hostelworld.com/' });
       out.push({ id: 'wikivoyage', url: 'https://' + (e.lang === 'en' ? 'en' : 'de') + '.wikivoyage.org/wiki/Special:Search?search=' + encodeURIComponent(a.name) });
       out.push({ id: 'maps', url: 'https://www.google.com/maps/search/?api=1&query=' + a.lat + ',' + a.lon });
+      out.push({ id: 'photos', url: 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(label(a)) });
       if (e.volunteer) {
         out.push({ id: 'worldpackers', url: 'https://www.google.com/search?q=' + encodeURIComponent('site:worldpackers.com ' + a.name) });
         out.push({ id: 'workaway', url: 'https://www.google.com/search?q=' + encodeURIComponent('site:workaway.info ' + a.name) });
