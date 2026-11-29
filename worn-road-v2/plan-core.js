@@ -76,6 +76,10 @@
     ].join(', '));
     if (money(form.target) !== null) lines.push(L({ de: 'Zielbudget all-in: ', en: 'Target budget all-in: ' }) + money(form.target) + ' EUR' + (money(form.cap) !== null ? L({ de: ', harte Obergrenze ', en: ', hard cap ' }) + money(form.cap) + ' EUR' : ''));
     if (perDay !== null) lines.push(L({ de: `Nach Flügen und Reserve bleiben etwa ${perDay} EUR pro Person und Tag für Unterkunft, Essen, Vor-Ort-Kosten und Transfers. Wähle Länder und Orte, in denen das realistisch reicht.`, en: `After flights and reserve about ${perDay} EUR per person per day remain for accommodation, food, local costs and transfers. Choose countries and places where that realistically works.` }));
+    const volH = int(form.volHours, 5, 60) || 30;
+    if (form.volunteer === 'fit') lines.push(L({ de: `Volunteering: Wo es gut passt, eine Volunteering-Station einplanen (meist 2–4 Wochen), an Orten mit vielen Angeboten auf Worldpackers oder Workaway (Hostels, Farmen, Projekte). Höchstens ${volH} Stunden pro Woche.`, en: `Volunteering: where it fits well, include one volunteering stay (usually 2–4 weeks) in a place with many offers on Worldpackers or Workaway (hostels, farms, projects). At most ${volH} hours per week.` }));
+    else if (form.volunteer === 'focus') lines.push(L({ de: `Volunteering: Gezielt mehrere Volunteering-Stationen (je meist 2–4 Wochen) einplanen, um Unterkunftskosten zu sparen, an Orten mit vielen Angeboten auf Worldpackers oder Workaway. Höchstens ${volH} Stunden pro Woche.`, en: `Volunteering: deliberately include several volunteering stays (usually 2–4 weeks each) to save on accommodation, in places with many offers on Worldpackers or Workaway. At most ${volH} hours per week.` }));
+    else lines.push(L({ de: 'Kein Volunteering.', en: 'No volunteering.' }));
     if (form.must) lines.push(L({ de: 'Muss rein: ', en: 'Must include: ' }) + str(form.must, 400));
     if (form.avoid) lines.push(L({ de: 'Lieber nicht: ', en: 'Avoid: ' }) + str(form.avoid, 400));
     if (form.fixed) lines.push(L({ de: 'Feste Termine: ', en: 'Fixed dates: ' }) + str(form.fixed, 400));
@@ -97,10 +101,10 @@
       de: 'Schreib jede Variante als EIN JSON-Objekt auf EINER eigenen Zeile (JSON Lines): drei Zeilen, sonst nichts, kein Array drumherum, kein Markdown. Halte die Texte sehr knapp (Deutsch). Beispielzeile:',
       en: 'Write each variant as ONE JSON object on ONE line of its own (JSON Lines): three lines, nothing else, no surrounding array, no Markdown. Keep texts very short (English). Example line:'
     }));
-    lines.push('{"title":"…","idea":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","why":"' + L({ de: 'ein bis zwei Sätze', en: 'one or two sentences' }) + '","transport":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","risks":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","stops":[{"name":"Cusco","country":"PE","lat":-13.53,"lon":-71.97,"nights":4,"offbeat":false,"climate":"' + L({ de: 'trocken, 5–19 °C', en: 'dry, 5–19 °C' }) + '","climateFit":4,"event":"","fixedDate":null}]}');
+    lines.push('{"title":"…","idea":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","why":"' + L({ de: 'ein bis zwei Sätze', en: 'one or two sentences' }) + '","transport":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","risks":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","stops":[{"name":"Cusco","country":"PE","lat":-13.53,"lon":-71.97,"nights":4,"offbeat":false,"climate":"' + L({ de: 'trocken, 5–19 °C', en: 'dry, 5–19 °C' }) + '","climateFit":4,"event":"","fixedDate":null,"transfer":{"mode":"bus","how":"' + L({ de: 'Nachtbus ab Lima', en: 'night bus from Lima' }) + '","h":22,"eur":[35,60]},"cost":{"bed":[12,20],"food":[10,16],"local":[5,10],"extras":[["Machu Picchu",160]]},"volunteer":null}]}');
     lines.push(L({
-      de: 'Regeln: "title", "idea", "why", "transport", "risks" zuerst, dann "stops". "country" ist der ISO-3166-Ländercode mit zwei Buchstaben. "name" ist der gängige Ortsname (für Nationalparks oder Regionen der nächste Ort, in dem man übernachtet). "lat"/"lon" in Dezimalgrad mit zwei Nachkommastellen. "nights" ganze Zahl. "offbeat" true für Orte abseits der Touristenpfade. "climate" höchstens vier Wörter. "climateFit" 1 (schlecht) bis 5 (ideal) für die Reisezeit. "event" leer oder Name und Datum. "fixedDate" nur bei festen Terminen als JJJJ-MM-TT. Höchstens 15 Stopps pro Variante, in Reisereihenfolge.',
-      en: 'Rules: "title", "idea", "why", "transport", "risks" first, then "stops". "country" is the two-letter ISO 3166 code. "name" is the common place name (for national parks or regions, the nearest place you sleep in). "lat"/"lon" in decimal degrees with two decimals. "nights" a whole number. "offbeat" true for places off the tourist trail. "climate" at most four words. "climateFit" 1 (poor) to 5 (ideal) for the travel dates. "event" empty or name and date. "fixedDate" only for fixed dates, as YYYY-MM-DD. At most 15 stops per variant, in travel order.'
+      de: 'Regeln: "title", "idea", "why", "transport", "risks" zuerst, dann "stops". "country" ist der ISO-3166-Ländercode mit zwei Buchstaben. "name" ist der gängige Ortsname (für Nationalparks oder Regionen der nächste Ort, in dem man übernachtet). "lat"/"lon" in Dezimalgrad mit zwei Nachkommastellen. "nights" ganze Zahl. "offbeat" true für Orte abseits der Touristenpfade. "climate" höchstens vier Wörter. "climateFit" 1 (schlecht) bis 5 (ideal) für die Reisezeit. "event" leer oder Name und Datum. "fixedDate" nur bei festen Terminen als JJJJ-MM-TT. Höchstens 15 Stopps pro Variante, in Reisereihenfolge. "transfer": wie man vom vorherigen Ort hierher kommt (beim ersten Ort null): "mode" bus, train, flight, ferry, car oder none, "how" Anbieter oder Strecke in wenigen Wörtern, "h" Stunden Tür zu Tür, "eur" [von, bis] pro Person. "cost": realistische Preise pro Person in EUR für diesen Ort, den Unterkunftsstil und den Reisemonat (Hochsaison, Feiertage und Events einrechnen): "bed" Unterkunft pro Nacht (bei mehreren Reisenden der Anteil am Zimmer), "food" Essen pro Tag, "local" Nahverkehr und kleine Ausgaben pro Tag, "extras" größere einmalige Ausgaben dort (Eintritte, Touren, Permits) als [Name, EUR]. "volunteer" nur bei einer Volunteering-Station, sonst null: {"kind":"Hostel","h":20,"meals":false,"note":"kurz"}.',
+      en: 'Rules: "title", "idea", "why", "transport", "risks" first, then "stops". "country" is the two-letter ISO 3166 code. "name" is the common place name (for national parks or regions, the nearest place you sleep in). "lat"/"lon" in decimal degrees with two decimals. "nights" a whole number. "offbeat" true for places off the tourist trail. "climate" at most four words. "climateFit" 1 (poor) to 5 (ideal) for the travel dates. "event" empty or name and date. "fixedDate" only for fixed dates, as YYYY-MM-DD. At most 15 stops per variant, in travel order. "transfer": how to get here from the previous place (null for the first): "mode" bus, train, flight, ferry, car or none, "how" operator or route in a few words, "h" door-to-door hours, "eur" [from, to] per person. "cost": realistic prices per person in EUR for this place, accommodation style and month (include high season, holidays and events): "bed" accommodation per night (for several travelers their share of the room), "food" food per day, "local" local transport and small spending per day, "extras" bigger one-off costs there (entry fees, tours, permits) as [name, EUR]. "volunteer" only for a volunteering stay, otherwise null: {"kind":"Hostel","h":20,"meals":false,"note":"short"}.'
     }));
     return lines.join('\n');
   }
@@ -122,6 +126,28 @@
     return base + head + JSON.stringify(plain) + '\n' + check + wish + fmt;
   }
 
+  const pairOf = v => (Array.isArray(v) && v.length === 2 && v.every(x => Number.isFinite(Number(x)) && Number(x) >= 0) ? [Math.min(+v[0], +v[1]), Math.max(+v[0], +v[1])].map(x => Math.round(x)) : null);
+  function cleanTransfer(t) {
+    if (!t || typeof t !== 'object') return null;
+    const mode = str(t.mode, 12).toLowerCase(), hours = Number(t.h ?? t.hours), eur = pairOf(t.eur);
+    if (!mode || !Number.isFinite(hours) || hours <= 0 || !eur) return null;
+    return { mode, how: str(t.how, 160), hours: Math.round(hours * 10) / 10, eur };
+  }
+  function cleanCost(c) {
+    if (!c || typeof c !== 'object') return null;
+    const bed = pairOf(c.bed), food = pairOf(c.food), local = pairOf(c.local);
+    if (!bed || !food || !local) return null;
+    const extras = (Array.isArray(c.extras) ? c.extras : []).slice(0, 6)
+      .map(x => (Array.isArray(x) ? [str(x[0], 60), Number(x[1])] : x && typeof x === 'object' ? [str(x.what || x.name, 60), Number(x.eur)] : null))
+      .filter(x => x && x[0] && Number.isFinite(x[1]) && x[1] > 0).map(x => [x[0], Math.round(Math.min(5000, x[1]))]);
+    return { bed, food, local, extras };
+  }
+  function cleanVolunteer(v) {
+    if (!v || typeof v !== 'object') return null;
+    const kind = str(v.kind, 60);
+    if (!kind) return null;
+    return { kind, hours: int(v.h ?? v.hours, 0, 60), note: str(v.note, 160), meals: v.meals === true };
+  }
   function cleanStop(s) {
     if (!s || typeof s !== 'object') return null;
     const name = str(s.name, 120);
@@ -131,7 +157,8 @@
       name, country: cc, lat: coord(s.lat, 90), lon: coord(s.lon, 180),
       nights: int(s.nights, 0, 180) ?? 2, why: str(s.why, 280), offbeat: s.offbeat === true,
       climate: str(s.climate, 100), climateFit: int(s.climateFit, 1, 5), event: str(s.event, 160),
-      fixedDate: C.validDate(s.fixedDate) ? s.fixedDate : null
+      fixedDate: C.validDate(s.fixedDate) ? s.fixedDate : null,
+      transfer: cleanTransfer(s.transfer), cost: cleanCost(s.cost), volunteer: cleanVolunteer(s.volunteer)
     };
   }
   /** Clean one variant from Claude's answer. Returns null when nothing usable is left. */
@@ -170,6 +197,7 @@
     t.travelers = Math.max(1, Math.min(12, form.travelers | 0 || 1));
     t.style = C.STYLES.includes(form.style) ? form.style : 'hostel';
     const unresolved = [];
+    const map = [];
     variant.stops.forEach((s, i) => {
       const place = resolveStop(s, places);
       if (!place) { unresolved.push(s.name); return; }
@@ -179,20 +207,24 @@
       stop.nights = s.nights;
       if (s.fixedDate && i > 0) stop.fixedArrival = s.fixedDate;
       if (!keep && s.why) stop.note = s.why.slice(0, 300);
+      if (s.cost) stop.ai = { ...s.cost, at: form.start || null };
+      if (s.volunteer) stop.volunteer = s.volunteer; else if (!keep) delete stop.volunteer;
+      if (s.transfer && t.stops.length) t.legs[C.legKey(t.stops[t.stops.length - 1], stop)] = { mode: 'auto', price: null, booked: false, ai: s.transfer };
       t.stops.push(stop);
+      map.push(i);
     });
     const out = money(form.outbound), back = money(form.returnTrip);
     for (const f of t.fixed) {
       if (f.key === 'outbound') f.amount = out;
       if (f.key === 'return') f.amount = back;
     }
-    return { trip: t, unresolved };
+    return { trip: t, unresolved, map };
   }
 
   /** Check a variant: budget, length, pace, climate and off-beat share, plus a score and plain-language issues. */
   function evaluate(variant, form, places, opts) {
     const o = opts || {};
-    const { trip, unresolved } = variantToTrip(variant, form, places);
+    const { trip, unresolved, map } = variantToTrip(variant, form, places);
     const b = C.budget(trip, { countries: o.countries });
     const sch = b.schedule;
     const legs = sch.items.filter(it => it.leg).map(it => it.leg);
@@ -237,9 +269,15 @@
     if (hoursPerWeek > pace.hoursPerWeek * 1.15) issues.push(D ? `Rund ${Math.round(hoursPerWeek)} Stunden Transfer pro Woche, gewünscht sind höchstens etwa ${pace.hoursPerWeek}.` : `About ${Math.round(hoursPerWeek)} hours of transfers per week; the wish is about ${pace.hoursPerWeek} at most.`);
     for (const n of late) issues.push(D ? `Fester Termin am ${n.fixed} wird um ${n.days} Tage verpasst.` : `The fixed date ${n.fixed} is missed by ${n.days} days.`);
     if (unresolved.length) issues.push(D ? `Ohne Koordinaten, nicht eingeplant: ${unresolved.join(', ')}.` : `No coordinates, left out: ${unresolved.join(', ')}.`);
+    const vol = variant.stops.filter(s => s.volunteer);
+    const maxH = int(form.volHours, 5, 60) || 30;
+    const tooLong = vol.filter(s => s.volunteer.hours && s.volunteer.hours > maxH).map(s => s.name);
+    if (tooLong.length) issues.push(D ? `Volunteering mit mehr als ${maxH} Stunden pro Woche: ${tooLong.join(', ')}.` : `Volunteering above ${maxH} hours per week: ${tooLong.join(', ')}.`);
+    const rejected = sch.items.filter(it => it.leg && it.leg.aiRejected).length + b.perStop.filter(p => p.aiRejected).length;
+    if (rejected) issues.push(D ? `${rejected} Preis- oder Zeitangaben von Claude waren unplausibel; dort rechnet die App mit ihrem eigenen Modell.` : `${rejected} price or time figures from Claude were implausible; the app uses its own model there.`);
     const lowClimate = variant.stops.filter(s => s.climateFit !== null && s.climateFit <= 2).map(s => s.name);
     if (lowClimate.length) issues.push(D ? `Schlechte Reisezeit laut Vorschlag: ${lowClimate.join(', ')}.` : `Poor time to visit according to the proposal: ${lowClimate.join(', ')}.`);
-    return { trip, budget: b, days, requested, transferHours: Math.round(transferHours), hoursPerWeek: Math.round(hoursPerWeek), flights, climate, offbeatShare, fit, score, parts, penalty, issues, unresolved };
+    return { map, volunteerStops: vol.length, volunteerSavings: b.volunteerSavings, aiLegs: sch.items.filter(it => it.leg && it.leg.source === 'ai').length, trip, budget: b, days, requested, transferHours: Math.round(transferHours), hoursPerWeek: Math.round(hoursPerWeek), flights, climate, offbeatShare, fit, score, parts, penalty, issues, unresolved };
   }
 
   /** What can already be read from a variant line that is still being written: its texts and every finished stop. */
@@ -253,6 +291,46 @@
       }
     }
     return { idea: text('idea'), stops };
+  }
+
+  /** Ask Claude to price an existing route: daily costs per place and the transfer into each place. */
+  function buildCostPrompt(trip, items, opts) {
+    const o = opts || {};
+    const lang = o.lang === 'en' ? 'en' : 'de';
+    const D = lang === 'de';
+    const styleWord = STYLE_WORDS[lang][trip.style] || STYLE_WORDS[lang].hostel;
+    const lines = [
+      D ? 'Schätze für diese Reiseroute realistische Kosten. Die App rechnet damit ihr Budget und prüft jede Zahl auf Plausibilität.' : 'Estimate realistic costs for this route. The app builds its budget from them and checks every figure for plausibility.',
+      (D ? 'Heute ist ' : 'Today is ') + (o.today || '') + '.',
+      (D ? 'Reisende: ' : 'Travelers: ') + trip.travelers + ' · ' + (D ? 'Unterkunft: ' : 'Accommodation: ') + styleWord,
+      D ? '## Route' : '## Route'
+    ];
+    items.forEach((it, i) => {
+      const s = it.stop;
+      lines.push(`${i}. ${s.place.name} (${s.place.cc || '?'}), ${D ? 'Ankunft' : 'arrival'} ${it.arrival || '?'}, ${it.nights} ${D ? 'Nächte' : 'nights'}`);
+    });
+    lines.push(D ? '## Antwortformat' : '## Reply format');
+    lines.push(D ? 'Antworte NUR mit einem JSON-Objekt, ohne weiteren Text:' : 'Reply with ONLY one JSON object, no other text:');
+    lines.push('{"stops":[{"i":0,"cost":{"bed":[12,20],"food":[10,16],"local":[5,10],"extras":[["Machu Picchu",160]]},"transfer":null},{"i":1,"cost":{…},"transfer":{"mode":"bus","how":"…","h":7,"eur":[15,25]}}]}');
+    lines.push(D
+      ? 'Für jeden Ort i: "cost" pro Person in EUR für den Reisemonat (Saison, Feiertage, Events einrechnen): "bed" Unterkunft pro Nacht (bei mehreren Reisenden der Anteil am Zimmer), "food" Essen pro Tag, "local" Nahverkehr und kleine Ausgaben pro Tag, "extras" größere einmalige Ausgaben (Eintritte, Touren, Permits) als [Name, EUR]. "transfer" = die übliche Verbindung vom vorherigen Ort hierher (beim ersten Ort null): "mode" bus, train, flight, ferry, car oder none, "how" Anbieter oder Strecke, "h" Stunden Tür zu Tür, "eur" [von, bis] pro Person. Realistische Preise, keine Wunschwerte.'
+      : 'For each place i: "cost" per person in EUR for the travel month (include season, holidays, events): "bed" accommodation per night (for several travelers their share of the room), "food" food per day, "local" local transport and small spending per day, "extras" bigger one-off costs (entry fees, tours, permits) as [name, EUR]. "transfer" = the usual connection from the previous place (null for the first): "mode" bus, train, flight, ferry, car or none, "how" operator or route, "h" door-to-door hours, "eur" [from, to] per person. Realistic prices, not wishful ones.');
+    return lines.join('\n');
+  }
+  /** Read the cost answer: index -> {cost, transfer}. */
+  function parseCostAnswer(text) {
+    const s = String(text || '');
+    const a = s.indexOf('{'), b = s.lastIndexOf('}');
+    if (a < 0 || b <= a) return {};
+    let obj;
+    try { obj = JSON.parse(s.slice(a, b + 1)); } catch (e) { return {}; }
+    const out = {};
+    for (const x of Array.isArray(obj && obj.stops) ? obj.stops : []) {
+      const i = int(x && x.i, 0, 999);
+      if (i === null) continue;
+      out[i] = { cost: cleanCost(x.cost), transfer: cleanTransfer(x.transfer) };
+    }
+    return out;
   }
 
   /** Read JSON Lines as they stream: finished variants, plus the place names of the line still being written. */
@@ -291,7 +369,7 @@
     return [];
   }
 
-  const api = { PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
+  const api = { PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, cleanCost, cleanTransfer, buildCostPrompt, parseCostAnswer, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
   g.WornPlan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

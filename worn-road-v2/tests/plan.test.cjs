@@ -109,3 +109,34 @@ test('partial line: finished stops are readable before the variant is complete',
   assert.equal(r.writing.idea, 'Mehr "Bolivien"');
   assert.deepEqual(r.writing.stops.map(s => [s.name, s.nights]), [['La Paz', 4], ['Sucre', 6]]);
 });
+
+test('a variant with Claude transfers, costs and volunteering becomes a trip that uses them', () => {
+  const v = P.cleanVariant({ title: 'V', stops: [
+    { name: 'Lima', country: 'PE', lat: -12.04, lon: -77.03, nights: 3, cost: { bed: [14, 22], food: [10, 16], local: [5, 9], extras: [] } },
+    { name: 'Cusco', country: 'PE', lat: -13.52, lon: -71.97, nights: 14, transfer: { mode: 'bus', how: 'Cruz del Sur', h: 22, eur: [35, 60] },
+      cost: { bed: [12, 20], food: [9, 14], local: [5, 10], extras: [['Machu Picchu', 160]] }, volunteer: { kind: 'Hostel', h: 25, meals: true } }
+  ] });
+  const e = P.evaluate(v, { ...form, days: 18, volHours: 20 }, places, { countries, lang: 'de' });
+  assert.equal(e.aiLegs, 1);
+  assert.equal(e.budget.perStop[1].source, 'ai');
+  assert.equal(e.budget.perStop[1].extras, 160);
+  assert.equal(e.volunteerStops, 1);
+  assert.ok(e.volunteerSavings[0] > 0);
+  assert.ok(e.issues.some(i => /mehr als 20 Stunden/.test(i)));
+});
+
+test('prompt asks for volunteering only when wanted', () => {
+  assert.match(P.buildPlanPrompt({ ...form, volunteer: 'fit', volHours: 25 }, { lang: 'de' }), /höchstens 25 Stunden|Höchstens 25 Stunden/);
+  assert.match(P.buildPlanPrompt({ ...form, volunteer: 'no' }, { lang: 'de' }), /Kein Volunteering/);
+});
+
+test('cost check: prompt lists the route, answer is cleaned per stop', () => {
+  const t = C.newTrip({ start: '2027-01-10' });
+  t.stops = [{ id: 'a', place: { name: 'Lima', cc: 'PE', lat: -12, lon: -77 }, nights: 3 }, { id: 'b', place: { name: 'Cusco', cc: 'PE', lat: -13.5, lon: -72 }, nights: 4 }];
+  const items = C.schedule(t, { countries }).items;
+  assert.match(P.buildCostPrompt(t, items, { lang: 'de' }), /1\. Cusco \(PE\)/);
+  const r = P.parseCostAnswer('{"stops":[{"i":0,"cost":{"bed":[10,20],"food":[8,12],"local":[4,8]},"transfer":null},{"i":1,"cost":{"bed":[1,"x"]},"transfer":{"mode":"bus","h":20,"eur":[30,50]}}]}');
+  assert.deepEqual(r[0].cost.bed, [10, 20]);
+  assert.equal(r[1].cost, null);
+  assert.equal(r[1].transfer.hours, 20);
+});

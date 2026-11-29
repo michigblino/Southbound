@@ -169,3 +169,51 @@ test('links: booking search carries place and dates', () => {
   const r = C.links('leg', LIMA, CUSCO, {});
   assert.equal(r[0].url, 'https://www.rome2rio.com/map/Lima/Cusco');
 });
+
+test('Claude transfer is used when plausible and rejected when impossible', () => {
+  const t = trip([stop('a', LIMA, 3), stop('b', CUSCO, 4)]);
+  const key = C.legKey(t.stops[0], t.stops[1]);
+  t.legs[key] = { mode: 'auto', ai: { mode: 'bus', how: 'Cruz del Sur', hours: 22, eur: [35, 60] } };
+  let leg = C.schedule(t, { countries }).items[1].leg;
+  assert.equal(leg.source, 'ai');
+  assert.deepEqual(leg.range, [35, 60]);
+  assert.equal(leg.hours, 22);
+  t.legs[key].ai.hours = 0.1; // faster than a plane
+  leg = C.schedule(t, { countries }).items[1].leg;
+  assert.equal(leg.source, 'model');
+  assert.equal(leg.aiRejected, true);
+  t.legs[key] = { mode: 'flight', ai: { mode: 'bus', hours: 22, eur: [35, 60] } }; // the person chose another mode
+  assert.equal(C.schedule(t, { countries }).items[1].leg.source, 'model');
+});
+
+test('Claude daily costs and extras replace the country model; absurd values are ignored', () => {
+  const t = trip([stop('a', CUSCO, 4, { ai: { bed: [15, 25], food: [12, 18], local: [8, 15], extras: [['Machu Picchu', 150]] } })]);
+  const b = C.budget(t, { countries });
+  assert.equal(b.perStop[0].source, 'ai');
+  assert.deepEqual(b.perStop[0].lodging, [60, 100]);
+  assert.equal(b.perStop[0].extras, 150);
+  t.stops[0].ai = { bed: [900, 1200], food: [400, 500], local: [300, 400] };
+  const bad = C.budget(t, { countries });
+  assert.equal(bad.perStop[0].source, 'model');
+  assert.equal(bad.perStop[0].aiRejected, true);
+});
+
+test('volunteering: savings are shown but not counted until a host confirms', () => {
+  const t = trip([stop('a', CUSCO, 14, { volunteer: { kind: 'Hostel', hours: 25, meals: true } })]);
+  const before = C.budget(t, { countries });
+  assert.ok(before.volunteerSavings[0] > 0);
+  t.stops[0].lodgingFree = true; t.stops[0].foodFree = true;
+  const after = C.budget(t, { countries });
+  assert.ok(after.total[1] < before.total[1]);
+  assert.deepEqual(after.volunteerSavings, [0, 0]);
+  const l = C.links('stay', CUSCO, null, { volunteer: true });
+  assert.ok(l.some(x => x.id === 'worldpackers'));
+});
+
+test('Claude transfer: speed limits depend on the mode', () => {
+  const A = place('Copacabana', 'BO', -16.17, -69.09), B = place('La Paz', 'BO', -16.5, -68.15);
+  assert.equal(C.checkAiLeg({ mode: 'bus', hours: 0.2, eur: [4, 6] }, A, B, {}), null);
+  assert.ok(C.checkAiLeg({ mode: 'bus', hours: 3.5, eur: [4, 6] }, A, B, {}));
+  assert.equal(C.checkAiLeg({ mode: 'flight', hours: 0.5, eur: [60, 120] }, LIMA, CUSCO, {}), null);
+  assert.ok(C.checkAiLeg({ mode: 'flight', hours: 3.5, eur: [45, 110] }, LIMA, CUSCO, {}));
+});

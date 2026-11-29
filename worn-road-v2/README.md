@@ -4,6 +4,8 @@ Weltweiter Routen- und Budgetplaner, Neuaufbau nach dem Konzept vom 29.11.2026. 
 
 **Stufe 2 (KI-Routenvorschlag):** Wünsche grob oder genau beschreiben, Claude schlägt drei Varianten vor (über das Claude-Konto der Person, keine API). Die App setzt jeden Ort auf echte Koordinaten, rechnet Daten, Transfers, Kosten und Tempo nach, vergibt Punkte und meldet Probleme. Varianten lassen sich mit diesen Rückmeldungen überarbeiten und als neue Reise oder in die aktuelle Reise übernehmen (Buchungen bestehender Orte bleiben). Logik in `plan-core.js`.
 
+**Preise und Volunteering:** Claude liefert pro Ort Kosten für Reisemonat und Stil (Bett, Essen, vor Ort, große Einzelposten) und die übliche Verbindung vom vorherigen Ort (Verkehrsmittel, Anbieter, Stunden, Preis). Die App übernimmt diese Werte nur, wenn sie gegen das eigene Länder- und Entfernungsmodell plausibel sind (Tempo je Verkehrsmittel, Preisband), sonst rechnet sie mit dem Modell und sagt das. Bestehende Routen lassen sich mit „Kosten mit Claude prüfen“ nachpreisen. Volunteering-Spots schlägt Claude auf Wunsch an Orten mit vielen Angeboten vor; die mögliche Ersparnis wird angezeigt, zählt aber erst nach bestätigter Zusage.
+
 **Stufe 1:** Orte weltweit suchen oder selbst anlegen, Nächte und feste Termine planen, Transfers und Tageskosten als Spanne schätzen, eigene und gebuchte Preise eintragen, Fixkosten, Ziel und Obergrenze, Karte, Buchungslinks, Deutsch/Englisch, Import des Backups der alten App, Export als Datei.
 
 ## Dateien

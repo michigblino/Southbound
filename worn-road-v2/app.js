@@ -153,12 +153,15 @@
     const tags = [];
     if (s.bookedLodging !== null && s.bookedLodging !== undefined && s.bookedLodging !== '') tags.push(`<span class="tag booked">${esc(T.isBooked)}</span>`);
     else if (s.dailyOverride !== null && s.dailyOverride !== undefined && s.dailyOverride !== '') tags.push(`<span class="tag exact">${esc(T.exact)}</span>`);
+    else if (cost.source === 'ai') tags.push(`<span class="tag ai" title="${esc(T.srcAiTitle)}">${esc(T.srcAi)}</span>`);
     else if (cost.stay[1] > 0) tags.push(`<span class="tag">${esc(T.estimate)}</span>`);
     const dates = it.arrival ? `${esc(shortDate(it.arrival))} → ${esc(shortDate(C.addDays(it.arrival, it.nights + it.waitNights)))}` : '';
-    const links = it.arrival && it.nights > 0 ? C.links('stay', s.place, null, { checkin: it.arrival, checkout: C.addDays(it.arrival, it.nights + it.waitNights), travelers: t.travelers, lang, countryName }) : C.links('stay', s.place, null, { lang, countryName });
+    const links = it.arrival && it.nights > 0 ? C.links('stay', s.place, null, { checkin: it.arrival, checkout: C.addDays(it.arrival, it.nights + it.waitNights), travelers: t.travelers, lang, countryName, volunteer: !!s.volunteer }) : C.links('stay', s.place, null, { lang, countryName, volunteer: !!s.volunteer });
+    const vol = s.volunteer ? `<span class="tag vol" title="${esc(s.volunteer.note || '')}">${esc(T.volBadge(s.volunteer.kind, s.volunteer.hours))}</span>` : '';
+    const ai = s.ai && cost.source === 'ai' ? `<div class="full small">${esc(T.aiBreakdown(range(s.ai.bed), range(s.ai.food), range(s.ai.local)))}${(s.ai.extras || []).length ? `<br>${esc(T.aiExtras)}: ${s.ai.extras.map(x => esc(x[0]) + ' ' + esc(money(x[1]))).join(', ')}` : ''}</div>` : '';
     return `<li class="stop${isEnd ? ' end' : ''}" id="s-${esc(id)}"><div class="post num" aria-hidden="true">${it.index + 1}</div>
       <div class="card"><div class="stop-head"><h3>${esc(s.place.name)}</h3><span class="cc">${esc(countryName(s.place.cc))}</span>
-      <span class="lvl" title="${esc(T.priceLevel)} ${it.level}/5">${dots(it.level)}</span>${s.place.aiCoords ? `<span class="tag" title="${esc(T.aiCoords)}">${esc(T.aiCoords)}</span>` : ''}</div>
+      <span class="lvl" title="${esc(T.priceLevel)} ${it.level}/5">${dots(it.level)}</span>${s.place.aiCoords ? `<span class="tag" title="${esc(T.aiCoords)}">${esc(T.aiCoords)}</span>` : ''}${vol}</div>
       <div class="stop-line"><span class="dates">${dates}</span>
       <span class="stepper"><button type="button" data-action="nights" data-id="${esc(id)}" data-d="-1" aria-label="−1 ${esc(T.night)}">−</button><input id="n-${esc(id)}" type="number" min="0" max="365" value="${it.nights}" data-field="nights" data-id="${esc(id)}" aria-label="${esc(T.nights)}"><button type="button" data-action="nights" data-id="${esc(id)}" data-d="1" aria-label="+1 ${esc(T.night)}">+</button><span>${esc(it.nights === 1 ? T.night : T.nights)}</span></span>
       <span class="cost"><span class="money">${esc(range(cost.stay))}</span> ${tags.join('')}</span>
@@ -168,7 +171,10 @@
         ${it.index > 0 ? `<label class="field"><span>${esc(T.fixedDate)}</span><input id="fd-${esc(id)}" type="date" value="${esc(s.fixedArrival || '')}" data-field="fixedArrival" data-id="${esc(id)}"><small class="muted">${esc(T.fixedDateHint)}</small></label>` : ''}
         <label class="field"><span>${esc(T.ownDaily)}</span><input id="od-${esc(id)}" type="number" min="0" step="1" inputmode="decimal" value="${esc(s.dailyOverride ?? '')}" placeholder="${esc(T.ownDailyHint)}" data-field="dailyOverride" data-id="${esc(id)}"></label>
         <label class="field"><span>${esc(T.bookedLodging)}</span><input id="bl-${esc(id)}" type="number" min="0" step="1" inputmode="decimal" value="${esc(s.bookedLodging ?? '')}" data-field="bookedLodging" data-id="${esc(id)}"></label>
+        ${s.volunteer ? `<p class="full note" style="margin:0">${esc(T.volNote)}${s.volunteer.note ? ' ' + esc(s.volunteer.note) : ''}</p>` : ''}
         <label class="check full"><input id="lf-${esc(id)}" type="checkbox" ${s.lodgingFree ? 'checked' : ''} data-field="lodgingFree" data-id="${esc(id)}">${esc(T.lodgingFree)}</label>
+        <label class="check full"><input id="ff-${esc(id)}" type="checkbox" ${s.foodFree ? 'checked' : ''} data-field="foodFree" data-id="${esc(id)}">${esc(T.foodFree)}</label>
+        ${ai}${cost.aiRejected ? `<p class="full small muted" style="margin:0">${esc(T.aiRejectedNote)}</p>` : ''}
         <label class="field full"><span>${esc(T.note)}</span><input id="no-${esc(id)}" type="text" maxlength="300" value="${esc(s.note || '')}" data-field="note" data-id="${esc(id)}"></label>
         <div class="full small muted">${esc(T.priceLevel)} ${it.level}/5 · ${esc(range(C.budget({ ...t, stops: [{ ...s, nights: 1, bookedLodging: null, fixedArrival: null }], fixed: [], budget: { reserve: 0 } }, ctx()).perStop[0].stay))} ${esc(T.perDay)}</div>
         <div class="full linkrow">${links.map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(T.links[l.id])}</a>`).join('')}</div>
@@ -182,14 +188,15 @@
   function legView(t, it) {
     const l = it.leg, key = l.key, open = !!ui.open[key];
     const kid = 'l-' + key.replace(/[^a-zA-Z0-9-]/g, '_');
-    const price = l.price !== null ? `<span class="money">${esc(money(l.price))}</span> <span class="tag ${l.booked ? 'booked' : 'exact'}">${esc(l.booked ? T.isBooked : T.exact)}</span>` : `<span class="money">${esc(range(l.range))}</span> <span class="tag">${esc(T.estimate)}</span>`;
+    const price = l.price !== null ? `<span class="money">${esc(money(l.price))}</span> <span class="tag ${l.booked ? 'booked' : 'exact'}">${esc(l.booked ? T.isBooked : T.exact)}</span>` : `<span class="money">${esc(range(l.range))}</span> ${l.source === 'ai' ? `<span class="tag ai" title="${esc(T.srcAiTitle)}">${esc(T.srcAi)}</span>` : `<span class="tag">${esc(T.estimate)}</span>`}`;
     const extra = it.transitDays > 0 ? ` · ${esc(it.transitDays === 1 && l.hours <= 24 ? T.overnight : T.transitDays(it.transitDays))}` : '';
     const links = C.links('leg', l.from.place, l.to.place, { date: it.arrival ? C.addDays(it.arrival, -it.transitDays) : null, countryName });
-    return `<li class="leg"><span></span><div class="leg-body"><div class="leg-sum"><b>${esc(T.modeShort[l.mode] || T.mode[l.mode])}</b><span>${esc(T.hours(l.hours))} · ${nf().format(l.km)} km${extra}</span>${price}
+    return `<li class="leg"><span></span><div class="leg-body"><div class="leg-sum"><b>${esc(T.modeShort[l.mode] || T.mode[l.mode])}</b><span>${l.how ? esc(l.how) + ' · ' : ''}${esc(T.hours(l.hours))} · ${nf().format(l.km)} km${extra}</span>${price}
       <button class="btn ghost small" type="button" data-action="toggle" data-id="${esc(key)}" aria-expanded="${open}">${esc(open ? T.close : T.details)}</button></div>
       ${open ? `<div class="details">
         <label class="field"><span>${esc(T.mode.auto)}</span><select id="${kid}-m" data-leg="${esc(key)}" data-field="mode">${C.MODES.map(m => `<option value="${m}"${l.chosenMode === m ? ' selected' : ''}>${esc(T.mode[m])}</option>`).join('')}</select></label>
         <label class="field"><span>${esc(T.legPrice)}</span><input id="${kid}-p" type="number" min="0" step="1" inputmode="decimal" value="${esc(l.price ?? '')}" placeholder="${esc(range(l.range))}" data-leg="${esc(key)}" data-field="price"></label>
+        ${l.aiRejected ? `<p class="full small muted" style="margin:0">${esc(T.legAiRejected)}</p>` : ''}
         <label class="check"><input id="${kid}-b" type="checkbox" ${l.booked ? 'checked' : ''} ${l.price === null ? 'disabled' : ''} data-leg="${esc(key)}" data-field="booked">${esc(T.legBooked)}</label>
         <div class="full linkrow">${links.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(T.links[x.id])}</a>`).join('')}</div>
       </div>` : ''}</div></li>`;
@@ -244,7 +251,11 @@
     return `<header><h2 id="budget-h">${esc(T.budgetTitle)}</h2></header><div class="panel">
       <table><tbody>${cats.map(k => `<tr><td>${esc(T.categories[k])}</td><td class="r money">${esc(range(b.categories[k]))}</td></tr>`).join('')}
       <tr class="sum"><td>${esc(T.total)}</td><td class="r money">${esc(range(b.total))}</td></tr></tbody></table>
-      ${missing ? `<div style="margin-top:12px"><div class="label">${esc(T.missingTitle)}</div><ul class="missing">${missing}</ul></div>` : ''}</div>
+      ${b.volunteerSavings[1] > 0 ? `<p class="small" style="margin:10px 0 0">${esc(T.volSavings(range(b.volunteerSavings)))}</p>` : ''}
+      ${missing ? `<div style="margin-top:12px"><div class="label">${esc(T.missingTitle)}</div><ul class="missing">${missing}</ul></div>` : ''}
+      <div class="costcheck"><button class="btn" type="button" data-action="cost-check" ${plan.sample && !costCheck.running && t.stops.length ? '' : 'disabled'}>${esc(costCheck.running ? T.costChecking : T.costCheck)}</button>
+      ${costCheck.running ? `<button class="btn ghost" type="button" data-action="cost-stop">${esc(T.stop)}</button>` : ''}
+      <span class="small muted">${esc(costCheck.error || (plan.checked && !plan.sample ? T.planUnavailable : T.costHint))}</span></div></div>
       <div class="panel" style="margin-top:16px"><div class="label">${esc(T.fixedTitle)}</div><p class="small muted" style="margin:4px 0 10px">${esc(T.fixedHint)}</p><div class="fixed-grid">${fixed}</div></div>
       <details class="panel" style="margin-top:16px"><summary>${esc(T.perStopTitle)}</summary><div style="overflow-x:auto"><table><tbody>${perStop}</tbody></table></div></details>
       <details class="panel" style="margin-top:16px"><summary>${esc(T.howEstimated)}</summary><p class="small muted">${esc(T.howText)}</p></details>`;
@@ -363,6 +374,7 @@
         else if (field === 'fixedArrival') s.fixedArrival = C.validDate(el.value) ? el.value : null;
         else if (field === 'dailyOverride' || field === 'bookedLodging') s[field] = numOrNull(el.value);
         else if (field === 'lodgingFree') s.lodgingFree = el.checked;
+        else if (field === 'foodFree') s.foodFree = el.checked;
         else if (field === 'note') s.note = el.value.slice(0, 300);
       });
       return;
@@ -587,7 +599,7 @@
 
   function planDefaults() {
     const t = active();
-    const f = { text: '', where: '', start: '', days: 30, from: '', to: '', travelers: 1, style: 'hostel', pace: 'balanced', offbeat: 'medium', interests: ['nature', 'culture'],
+    const f = { text: '', where: '', start: '', days: 30, from: '', to: '', travelers: 1, style: 'hostel', pace: 'balanced', offbeat: 'medium', interests: ['nature', 'culture'], volunteer: 'no', volHours: 30,
       nightBus: true, flights: true, target: '', cap: '', outbound: '', returnTrip: '', reserve: '', must: '', avoid: '', fixed: '', useCurrent: false };
     const d = new Date(); d.setUTCMonth(d.getUTCMonth() + 2, 1); f.start = d.toISOString().slice(0, 10);
     if (t) {
@@ -626,7 +638,8 @@
         ${field('from', 'text', 'maxlength="120"')}${field('to', 'text', 'maxlength="120"')}
         <label class="field"><span>${esc(T.style)}</span><select id="pf-style" data-pf="style">${C.STYLES.map(s => `<option value="${s}"${f.style === s ? ' selected' : ''}>${esc(T.styles[s])}</option>`).join('')}</select></label>
       </div>
-      <div class="chips">${seg('pace', ['relaxed', 'balanced', 'intense'], T.paces)}${seg('offbeat', ['low', 'medium', 'high'], T.offbeats)}</div>
+      <div class="chips">${seg('pace', ['relaxed', 'balanced', 'intense'], T.paces)}${seg('offbeat', ['low', 'medium', 'high'], T.offbeats)}${seg('volunteer', ['no', 'fit', 'focus'], T.volunteers)}
+        ${f.volunteer && f.volunteer !== 'no' ? `<label class="field" style="max-width:150px"><span>${esc(T.pf.volHours)}</span><input id="pf-volHours" type="number" min="5" max="60" data-pf="volHours" value="${esc(f.volHours ?? 30)}"></label>` : ''}</div>
       <div class="field"><span>${esc(T.pf.interests)}</span><div class="chips">${P.INTERESTS.map(i => `<button type="button" class="chip" data-action="pf-interest" data-v="${i}" aria-pressed="${f.interests.includes(i)}">${esc(T.interestNames[i])}</button>`).join('')}</div></div>
       <div class="chips"><label class="check"><input id="pf-nightBus" type="checkbox" data-pf="nightBus" ${f.nightBus ? 'checked' : ''}>${esc(T.pf.nightBus)}</label><label class="check"><input id="pf-flights" type="checkbox" data-pf="flights" ${f.flights ? 'checked' : ''}>${esc(T.pf.flights)}</label><label class="check"><input id="pf-thorough" type="checkbox" data-pf="thorough" ${f.thorough ? 'checked' : ''}>${esc(T.pf.thorough)}</label></div>
       <div class="plan-grid">${field('target', 'number', 'min="0" step="100"')}${field('cap', 'number', 'min="0" step="100"')}${field('outbound', 'number', 'min="0" step="10"')}${field('returnTrip', 'number', 'min="0" step="10"')}${field('reserve', 'number', 'min="0" step="50"')}
@@ -656,7 +669,12 @@
       esc(T.perWeek(ev.hoursPerWeek)), ev.flights ? esc(T.flightsN(ev.flights)) : '',
       ev.climate !== null ? esc(T.climateAvg(ev.climate)) : '', esc(T.offbeatPct(ev.offbeatShare))
     ].filter(Boolean).join('<span aria-hidden="true"> · </span>');
-    const stops = v.stops.map((s, k) => `<li><span class="v-n">${k + 1}</span><span><b>${esc(s.name)}</b> <span class="muted">${esc(countryName(s.country))} · ${plural(s.nights, T.night, T.nights)}</span>${s.offbeat ? ' <span class="tag" title="' + esc(T.offbeats.high) + '">◆</span>' : ''}${s.climate ? `<br><span class="small muted">${esc(s.climate)}${s.event ? ' · ' + esc(s.event) : ''}</span>` : (s.event ? `<br><span class="small muted">${esc(s.event)}</span>` : '')}</span></li>`).join('');
+    const stops = b.schedule.items.map((it, k) => {
+      const s = v.stops[ev.map[k]] || {};
+      const leg = it.leg ? `<li class="v-leg"><span></span><span>↓ <b>${esc(T.modeShort[it.leg.mode] || it.leg.mode)}</b>${it.leg.how ? ' · ' + esc(it.leg.how) : ''} · ${esc(T.hours(it.leg.hours))} · ${esc(range(b.perStop[k].leg))}${it.leg.source === 'ai' ? '' : ` <span class="tag">${esc(T.modelTag)}</span>`}</span></li>` : '';
+      const extras = [s.climate, s.event].filter(Boolean).join(' · ');
+      return leg + `<li><span class="v-n">${k + 1}</span><span><b>${esc(it.stop.place.name)}</b> <span class="muted">${esc(countryName(it.stop.place.cc))} · ${plural(it.nights, T.night, T.nights)} · ${esc(range(b.perStop[k].stay))}</span>${s.offbeat ? ' <span class="tag" title="' + esc(T.offbeats.high) + '">◆</span>' : ''}${it.stop.volunteer ? ` <span class="tag vol">${esc(T.volBadge(it.stop.volunteer.kind, it.stop.volunteer.hours))}</span>` : ''}${extras ? `<br><span class="small muted">${esc(extras)}</span>` : ''}</span></li>`;
+    }).join('');
     const issues = ev.issues.length ? `<div class="label">${esc(T.issuesTitle)}</div><ul class="missing small">${ev.issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p class="small" style="color:var(--good)">${esc(T.noIssues)}</p>`;
     const refining = plan.refining === i;
     const fb = plan.feedback[i] || '';
@@ -664,6 +682,7 @@
       <div class="v-head"><span class="v-letter">${letter}</span><h3>${esc(v.title)}</h3><span class="score" title="${esc(T.scoreParts(ev.parts))}${ev.penalty ? ' · −' + ev.penalty : ''}"><b class="num">${ev.score}</b> ${esc(T.score)}</span></div>
       ${v.idea ? `<p>${esc(v.idea)}</p>` : ''}
       <div class="v-stats"><span class="pill ${ev.fit === 'none' ? 'no-target' : ev.fit}">${esc(T.fit[ev.fit])}</span> ${stats}</div>
+      ${ev.volunteerStops ? `<p class="small" style="margin:2px 0 0">${esc(T.volSummary(ev.volunteerStops, range(ev.volunteerSavings)))}</p>` : ''}
       ${unknownFixed ? `<p class="small muted" style="margin:2px 0 0">${esc(T.withoutFixed)}</p>` : ''}
       <div style="margin-top:10px">${mapView(ev.trip, b)}</div>
       <ol class="v-stops">${stops}</ol>
@@ -713,6 +732,8 @@
     if (a === 'apply-new') { applyVariant(Number(el.dataset.i), 'new'); return true; }
     if (a === 'apply-current') { applyVariant(Number(el.dataset.i), 'current'); return true; }
     if (a === 'refine') { runRefine(Number(el.dataset.i)); return true; }
+    if (a === 'cost-check') { runCostCheck(); return true; }
+    if (a === 'cost-stop') { if (costCheck.ctl) costCheck.ctl.abort(); return true; }
     return false;
   }
 
@@ -757,19 +778,26 @@
       if (k > 0) {
         if (prev && pl) {
           const region = cc => (countries[cc] ? countries[cc][2] : null);
-          const est = C.estimateLeg(prev, pl, { travelers: f.travelers, style: f.style, levelFrom: C.priceLevel(prev.cc, countries), levelTo: C.priceLevel(pl.cc, countries), sameRegion: region(prev.cc) && region(pl.cc) ? region(prev.cc) === region(pl.cc) : undefined });
-          lo += est.range[0]; hi += est.range[1];
-          rows.push(`<li class="leg-row">↓ ${esc(T.modeShort[est.mode] || est.mode)} ${esc(T.hours(est.hours))} · ${nf().format(est.km)} km · ${esc(range(est.range))}</li>`);
+          const opts = { travelers: f.travelers, style: f.style, levelFrom: C.priceLevel(prev.cc, countries), levelTo: C.priceLevel(pl.cc, countries), sameRegion: region(prev.cc) && region(pl.cc) ? region(prev.cc) === region(pl.cc) : undefined };
+          const est = C.estimateLeg(prev, pl, opts);
+          const ok = s.transfer ? C.checkAiLeg(s.transfer, prev, pl, opts) : null;
+          const n = Math.max(1, f.travelers | 0);
+          const leg = ok ? { mode: ok.mode, hours: ok.hours, range: [ok.eur[0] * n, ok.eur[1] * n], how: s.transfer.how } : { ...est, how: '' };
+          lo += leg.range[0]; hi += leg.range[1];
+          rows.push(`<li class="leg-row">↓ ${esc(T.modeShort[leg.mode] || leg.mode)}${leg.how ? ' · ' + esc(leg.how) : ''} · ${esc(T.hours(leg.hours))} · ${nf().format(est.km)} km · ${esc(range(leg.range))}${ok ? '' : ' (' + esc(T.modelTag) + ')'}</li>`);
         } else rows.push(`<li class="leg-row">↓ ${esc(T.liveNoCoords)}</li>`);
       }
       let cost = '';
       if (pl) {
-        const d = C.dailyCost(C.priceLevel(pl.cc, countries), f.style, f.travelers, false);
-        const a = (d.lodging[0] + d.food[0] + d.other[0]) * s.nights, b = (d.lodging[1] + d.food[1] + d.other[1]) * s.nights;
+        const level = C.priceLevel(pl.cc, countries), n = Math.max(1, f.travelers | 0);
+        const okc = s.cost ? C.checkAiDaily(s.cost, level) : null;
+        const d = okc ? { lodging: okc.bed.map(x => x * n), food: okc.food.map(x => x * n), other: okc.local.map(x => x * n) } : C.dailyCost(level, f.style, f.travelers, false);
+        const x = okc ? (s.cost.extras || []).reduce((m, e) => m + e[1], 0) * n : 0;
+        const a = (d.lodging[0] + d.food[0] + d.other[0]) * s.nights + x, b = (d.lodging[1] + d.food[1] + d.other[1]) * s.nights + x;
         lo += a; hi += b;
         cost = ` · ${esc(range([a, b]))}`;
       }
-      rows.push(`<li><b>${esc(s.name)}</b> <span class="muted">${esc(countryName(s.country))} · ${plural(s.nights, T.night, T.nights)}${cost}</span>${s.offbeat ? ' ◆' : ''}</li>`);
+      rows.push(`<li><b>${esc(s.name)}</b> <span class="muted">${esc(countryName(s.country))} · ${plural(s.nights, T.night, T.nights)}${cost}</span>${s.offbeat ? ' ◆' : ''}${s.volunteer ? ' · ' + esc(T.volBadge(s.volunteer.kind, s.volunteer.hours)) : ''}</li>`);
       prev = pl;
     });
     return { rows: rows.join(''), lo, hi };
@@ -908,7 +936,10 @@
       };
       const { trip } = P.variantToTrip(v, f, places, reuse);
       activeId = base.id; ls.set('twr2-active', activeId);
-      edit(t => { t.stops = trip.stops; });
+      edit(t => {
+        t.stops = trip.stops;
+        for (const [k, v] of Object.entries(trip.legs)) if (v.ai) t.legs[k] = { ...(t.legs[k] || { mode: 'auto', price: null, booked: false }), ai: v.ai };
+      });
       ui.view = 'trip';
       toast(T.appliedCurrent);
     } else {
@@ -921,6 +952,43 @@
     window.scrollTo(0, 0);
   }
 
+
+  // ---------- cost check for an existing route ----------
+  const costCheck = { running: false, error: '', ctl: null };
+  async function runCostCheck() {
+    const t = active();
+    if (!t || !t.stops.length || !plan.sample || costCheck.running) return;
+    const items = C.schedule(t, ctx()).items;
+    const ids = items.map(it => it.stop.id);
+    const prompt = P.buildCostPrompt(t, items, { lang, today: new Date().toISOString().slice(0, 10) });
+    Object.assign(costCheck, { running: true, error: '', ctl: new AbortController() });
+    render();
+    try {
+      const { text } = await plan.sample(prompt, { modelTier: 'default', effort: 'low', signal: costCheck.ctl.signal, cache: false });
+      const r = P.parseCostAnswer(text);
+      if (!Object.keys(r).length) throw { code: 'invalid_json' };
+      let n = 0;
+      activeId = t.id;
+      edit(tt => {
+        ids.forEach((id, i) => {
+          const x = r[i], k = tt.stops.findIndex(s => s.id === id);
+          if (!x || k < 0) return;
+          const s = tt.stops[k];
+          if (x.cost) { s.ai = { ...x.cost, at: items[i].arrival || null }; n++; }
+          if (k > 0 && x.transfer && i > 0 && tt.stops[k - 1].id === ids[i - 1]) {
+            const key = C.legKey(tt.stops[k - 1], s);
+            tt.legs[key] = { ...(tt.legs[key] || { mode: 'auto', price: null, booked: false }), ai: x.transfer };
+          }
+        });
+      });
+      toast(T.costDone(n));
+    } catch (e) {
+      costCheck.error = sampleMessage(e);
+    } finally {
+      costCheck.running = false; costCheck.ctl = null;
+      render();
+    }
+  }
   // ---------- misc ----------
   let toastTimer = 0;
   function toast(msg) {

@@ -29,7 +29,7 @@
   // Model estimate as of 2026, not a quote. Subregion default, then country overrides.
   const SUBREGION_LEVEL = {
     'South America': 2, 'Central America': 2, 'Caribbean': 4, 'North America': 5,
-    'Western Europe': 5, 'Northern Europe': 5, 'Southern Europe': 4, 'Eastern Europe': 3, 'Central Europe': 3,
+    'Western Europe': 5, 'Northern Europe': 5, 'Southern Europe': 4, 'Eastern Europe': 3, 'Central Europe': 3, 'Southeast Europe': 2,
     'South-Eastern Asia': 2, 'Southern Asia': 1, 'Eastern Asia': 4, 'Central Asia': 2, 'Western Asia': 3,
     'Northern Africa': 2, 'Western Africa': 2, 'Middle Africa': 2, 'Eastern Africa': 2, 'Southern Africa': 3,
     'Australia and New Zealand': 5, 'Melanesia': 3, 'Micronesia': 4, 'Polynesia': 4
@@ -48,7 +48,7 @@
     IR: 1, IQ: 2, SY: 2, YE: 2,
     MA: 2, EG: 2, TN: 2, DZ: 2, LY: 3, ZA: 3, NA: 3, BW: 4, ZW: 3, ZM: 3, MZ: 2, MW: 1, TZ: 3, KE: 3,
     UG: 2, RW: 3, ET: 2, MG: 1, SN: 2, GH: 2, NG: 2, CM: 2, SC: 5, MU: 4, CV: 3, RE: 4,
-    AU: 5, NZ: 5, FJ: 3, PF: 5, NC: 5, WS: 3, TO: 3, VU: 3, PG: 3
+    AU: 5, NZ: 5, FJ: 3, PF: 5, NC: 5, WS: 3, TO: 3, VU: 3, PG: 3, AQ: 5
   };
   function priceLevel(cc, countries) {
     if (COUNTRY_LEVEL[cc]) return COUNTRY_LEVEL[cc];
@@ -121,6 +121,42 @@
   /** Days a leg moves the calendar: short trips arrive the same day, long ones overnight or later. */
   const legDays = hours => (hours > 10 ? Math.ceil(hours / 24) : 0);
 
+  // ---------- Claude's estimates, checked against the model ----------
+  const AI_MODES = { bus: 'ground', train: 'ground', car: 'ground', shared: 'ground', taxi: 'ground', minibus: 'ground', flight: 'flight', plane: 'flight', ferry: 'ferry', boat: 'ferry', walk: 'none', none: 'none' };
+  const pair = v => (Array.isArray(v) && v.length === 2 && v.every(x => Number.isFinite(Number(x)) && Number(x) >= 0) ? [Math.min(+v[0], +v[1]), Math.max(+v[0], +v[1])] : null);
+
+  /** Accept Claude's transfer for a leg only if time and price are physically and economically plausible. */
+  function checkAiLeg(ai, from, to, opts) {
+    if (!ai || typeof ai !== 'object') return null;
+    const mode = AI_MODES[String(ai.mode || '').toLowerCase()];
+    const hours = Number(ai.hours);
+    const eur = pair(ai.eur);
+    if (!mode || !eur || !Number.isFinite(hours) || hours <= 0) return null;
+    const d = km(from, to);
+    // Fastest believable door-to-door average per mode, and a generous slowest one.
+    const fastest = { flight: d / 850 + 1, ferry: d / 70, ground: d / 95, none: 0 }[mode];
+    if (hours < fastest || (d > 30 && hours > d / 8 + 4)) return null;
+    if (mode !== 'none') {
+      const model = estimateLeg(from, to, { ...opts, mode, travelers: 1 });
+      if (eur[1] < model.range[0] * 0.25 || eur[0] > model.range[1] * 4) return null;
+    }
+    return { mode, hours, eur };
+  }
+
+  /** Accept Claude's daily costs for a place only if they sit within a wide band around the country model. */
+  function checkAiDaily(ai, level) {
+    if (!ai || typeof ai !== 'object') return null;
+    const bed = pair(ai.bed), food = pair(ai.food), local = pair(ai.local);
+    if (!bed || !food || !local) return null;
+    const base = DAILY[level] || DAILY[3];
+    const lo = base.lodging[0] * 0.5 + base.food[0] + base.other[0];
+    const hi = base.lodging[1] * 4 + base.food[1] + base.other[1];
+    const aiLo = bed[0] + food[0] + local[0], aiHi = bed[1] + food[1] + local[1];
+    if (aiHi < lo * 0.4 || aiLo > hi * 2.5) return null;
+    return { bed, food, local };
+  }
+  const extrasTotal = list => (Array.isArray(list) ? list : []).reduce((n, x) => n + (Array.isArray(x) && Number.isFinite(Number(x[1])) && Number(x[1]) > 0 ? Math.min(5000, Number(x[1])) : 0), 0);
+
   // ---------- trip ----------
   const FIXED_KEYS = ['outbound', 'return', 'insurance', 'visa', 'gear', 'other'];
   let idCounter = 0;
@@ -161,8 +197,15 @@
           sameRegion: regionA && regionB ? regionA === regionB : undefined
         });
         const price = num(stored.price);
-        leg = { key: legKey(prev, s), from: prev, to: s, ...est, chosenMode: stored.mode || 'auto', price, booked: !!stored.booked && price !== null };
-        transitDays = legDays(est.hours);
+        leg = { key: legKey(prev, s), from: prev, to: s, ...est, chosenMode: stored.mode || 'auto', price, booked: !!stored.booked && price !== null, source: 'model', how: '' };
+        if (stored.ai) {
+          const chk = checkAiLeg(stored.ai, prev.place, s.place, { style: trip.style, levelFrom: out[i - 1].level, levelTo: level });
+          if (chk && (!stored.mode || stored.mode === 'auto' || stored.mode === chk.mode)) {
+            const n = Math.max(1, trip.travelers | 0);
+            Object.assign(leg, { mode: chk.mode, hours: Math.round(chk.hours * 10) / 10, range: [Math.round(chk.eur[0] * n), Math.round(chk.eur[1] * n)], source: 'ai', how: String(stored.ai.how || '').slice(0, 160) });
+          } else if (!chk) leg.aiRejected = true;
+        }
+        transitDays = legDays(leg.hours);
         if (date) date = addDays(date, transitDays);
       }
       const arrivalPlanned = date;
@@ -199,26 +242,41 @@
     const n = Math.max(1, trip.travelers | 0);
     const cat = { lodging: [0, 0], food: [0, 0], other: [0, 0], transfers: [0, 0], fixed: [0, 0], reserve: [0, 0] };
     let booked = 0;
+    let savings = [0, 0];
     const unknown = [];
     const perStop = [];
     for (const it of sch.items) {
       const s = it.stop;
       const nightsAll = it.nights + it.waitNights;
-      const daily = dailyCost(it.level, trip.style, n, !!s.lodgingFree);
+      let daily = dailyCost(it.level, trip.style, n, !!s.lodgingFree);
+      let source = 'model';
+      const aiDaily = s.ai ? checkAiDaily(s.ai, it.level) : null;
+      if (aiDaily) {
+        daily = { lodging: s.lodgingFree ? [0, 0] : aiDaily.bed.map(v => v * n), food: aiDaily.food.map(v => v * n), other: aiDaily.local.map(v => v * n) };
+        source = 'ai';
+      }
+      if (s.foodFree) daily.food = [0, 0];
       const override = num(s.dailyOverride);
       let lodging = daily.lodging.map(v => v * nightsAll);
       let food = daily.food.map(v => v * nightsAll);
       let other = daily.other.map(v => v * nightsAll);
+      const extras = s.ai ? extrasTotal(s.ai.extras) * n : 0;
+      if (extras) other = add(other, [extras, extras]);
       if (override !== null) {
         // Own estimate per person and day replaces the model for this place.
         const total = override * n * nightsAll;
         const lodgingShare = s.lodgingFree ? 0 : 0.4;
         lodging = [total * lodgingShare, total * lodgingShare];
         food = [total * 0.35, total * 0.35];
-        other = [total * (1 - lodgingShare - 0.35), total * (1 - lodgingShare - 0.35)];
+        other = [total * (1 - lodgingShare - 0.35) + extras, total * (1 - lodgingShare - 0.35) + extras];
+        source = 'own';
       }
       const bookedLodging = num(s.bookedLodging);
-      if (bookedLodging !== null) { lodging = [bookedLodging, bookedLodging]; booked += bookedLodging; }
+      if (bookedLodging !== null) { lodging = [bookedLodging, bookedLodging]; booked += bookedLodging; source = 'booked'; }
+      // What a volunteering place would save if a host confirms (never counted before that).
+      let saving = [0, 0];
+      if (s.volunteer && !s.lodgingFree && bookedLodging === null) saving = add(lodging, s.volunteer.meals && !s.foodFree ? food : [0, 0]);
+      savings = add(savings, saving);
       // Travel days: food only, at the level of the place you leave.
       if (it.transitDays > 0 && it.index > 0) {
         const prevLevel = sch.items[it.index - 1].level;
@@ -232,7 +290,7 @@
       }
       cat.lodging = add(cat.lodging, lodging); cat.food = add(cat.food, food); cat.other = add(cat.other, other);
       cat.transfers = add(cat.transfers, legRange);
-      perStop.push({ index: it.index, lodging, food, other, leg: legRange, stay: add(add(lodging, food), other) });
+      perStop.push({ index: it.index, lodging, food, other, leg: legRange, stay: add(add(lodging, food), other), source, extras, aiRejected: !!(s.ai && !aiDaily), saving });
     }
     for (const f of trip.fixed || []) {
       const a = num(f.amount);
@@ -255,7 +313,7 @@
     else if (cap !== null && total[1] > cap) status = 'risk-cap';
     else status = 'over-target';
     for (const k of Object.keys(cat)) cat[k] = cat[k].map(Math.round);
-    return { schedule: sch, categories: cat, total, booked: Math.round(booked), unknown, status, target, cap, perStop };
+    return { schedule: sch, categories: cat, total, booked: Math.round(booked), unknown, status, target, cap, perStop, volunteerSavings: savings.map(Math.round) };
   }
 
   // ---------- links ----------
@@ -274,6 +332,10 @@
       out.push({ id: 'hostelworld', url: 'https://www.hostelworld.com/' });
       out.push({ id: 'wikivoyage', url: 'https://' + (e.lang === 'en' ? 'en' : 'de') + '.wikivoyage.org/wiki/Special:Search?search=' + encodeURIComponent(a.name) });
       out.push({ id: 'maps', url: 'https://www.google.com/maps/search/?api=1&query=' + a.lat + ',' + a.lon });
+      if (e.volunteer) {
+        out.push({ id: 'worldpackers', url: 'https://www.google.com/search?q=' + encodeURIComponent('site:worldpackers.com ' + a.name) });
+        out.push({ id: 'workaway', url: 'https://www.google.com/search?q=' + encodeURIComponent('site:workaway.info ' + a.name) });
+      }
       return out;
     }
     const out = [{ id: 'rome2rio', url: 'https://www.rome2rio.com/map/' + slug(a) + '/' + slug(b) }];
@@ -393,7 +455,7 @@
 
   const api = {
     validDate, addDays, diffDays, km, priceLevel, dailyCost, estimateLeg, legDays, newTrip, newId, legKey,
-    schedule, budget, links, importV1, searchPlaces, parsePlaces, fold, FIXED_KEYS, MODES, STYLES: Object.keys(STYLES), DAILY
+    schedule, budget, links, importV1, checkAiLeg, checkAiDaily, AI_MODES, searchPlaces, parsePlaces, fold, FIXED_KEYS, MODES, STYLES: Object.keys(STYLES), DAILY
   };
   g.WornCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

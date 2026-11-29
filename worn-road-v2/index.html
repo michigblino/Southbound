@@ -219,6 +219,11 @@ textarea { background: var(--surface); border: 1px solid var(--line); border-rad
 @media (prefers-reduced-motion: no-preference) { .live-stops li:last-child { animation: livein .25s ease-out; } }
 @keyframes livein { from { opacity: .3; } to { opacity: 1; } }
 
+.tag.ai { background: var(--sunken); color: var(--accent); border: 1px solid var(--accent); }
+.tag.vol { background: var(--good); color: var(--bg); text-transform: none; letter-spacing: 0; }
+.v-leg { color: var(--muted); font-size: 13px !important; }
+.costcheck { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
 @media (max-width: 900px) {
   .summary, .grid, .empty { grid-template-columns: minmax(0, 1fr); }
   .side { position: static; }
