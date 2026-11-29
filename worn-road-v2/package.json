@@ -1,0 +1,16 @@
+{
+  "name": "worn-road-v2",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The Worn Road v2 – worldwide route and budget planner (published as a Claude artifact)",
+  "scripts": {
+    "build:data": "node scripts/build-data.cjs",
+    "test": "node --test tests/*.test.cjs"
+  },
+  "devDependencies": {
+    "all-the-cities": "3.1.0",
+    "topojson-client": "3.1.0",
+    "world-atlas": "2.0.2",
+    "world-countries": "5.1.0"
+  }
+}

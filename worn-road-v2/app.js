@@ -1,0 +1,597 @@
+/* The Worn Road v2 – interface. Rendering, editing, storage (Claude db or this browser), import/export. */
+(function () {
+  'use strict';
+  const C = window.WornCore;
+  const I = window.WornI18n;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ls = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } }
+  };
+
+  // ---------- state ----------
+  let lang = ls.get('twr2-lang') || ((navigator.language || 'de').toLowerCase().startsWith('de') ? 'de' : 'en');
+  let T = I[lang] || I.de;
+  let countries = {};
+  let places = null, placesLoading = null;
+  let trips = {};
+  let activeId = ls.get('twr2-active');
+  const ui = { open: {}, query: '', results: [], custom: false, customErr: '', confirmDelete: false, loaded: false, dbSlow: false };
+  const store = { mode: 'pending', db: null, uid: null, col: null };
+  const dirty = new Set();
+  const writing = {};
+  let saveTimer = null, saveState = '';
+
+  const active = () => (activeId && trips[activeId]) || null;
+  const ctx = () => ({ countries });
+  const countryName = cc => (countries[cc] ? countries[cc][lang === 'de' ? 0 : 1] : cc || '–');
+  const clone = o => JSON.parse(JSON.stringify(o));
+
+  // ---------- formatting ----------
+  const nf = () => new Intl.NumberFormat(lang === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: 0 });
+  function money(a, b) {
+    const f = nf();
+    const body = b === undefined || Math.round(a) === Math.round(b) ? f.format(a) : f.format(a) + '–' + f.format(b);
+    return lang === 'de' ? body + ' €' : '€' + body;
+  }
+  const range = r => money(r[0], r[1]);
+  function shortDate(s) {
+    if (!s) return '–';
+    const d = new Date(s + 'T12:00:00Z');
+    const wd = T.weekday[d.getUTCDay()];
+    if (lang === 'de') return `${wd} ${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.`;
+    return `${wd} ${d.getUTCDate()} ${d.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })}`;
+  }
+  function longDate(s) {
+    if (!s) return '–';
+    const d = new Date(s + 'T12:00:00Z');
+    return d.toLocaleDateString(lang === 'de' ? 'de-DE' : 'en-GB', { day: 'numeric', month: lang === 'de' ? '2-digit' : 'short', year: 'numeric', timeZone: 'UTC' });
+  }
+  const dots = lvl => '●'.repeat(lvl) + '○'.repeat(5 - lvl);
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+
+  // ---------- render scheduling (keeps focus across re-renders) ----------
+  let frame = 0;
+  function render() {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const focusId = document.activeElement && document.activeElement.id;
+      const scrollY = window.scrollY;
+      renderNow();
+      if (focusId) {
+        const el = document.getElementById(focusId);
+        if (el && el !== document.activeElement) {
+          el.focus({ preventScroll: true });
+          if (el.setSelectionRange && el.type === 'text') { const n = el.value.length; try { el.setSelectionRange(n, n); } catch (e) { /* not selectable */ } }
+        }
+      }
+      window.scrollTo(0, scrollY);
+    });
+  }
+
+  function renderNow() {
+    document.documentElement.lang = lang;
+    renderChrome();
+    const t = active();
+    const app = $('app');
+    if (!ui.loaded && store.mode === 'pending') { app.innerHTML = `<p class="muted" style="padding-block:48px">${esc(T.loading)}</p>`; return; }
+    if (!t) { app.innerHTML = emptyView(); return; }
+    const b = C.budget(t, ctx());
+    app.innerHTML = summaryView(t, b) + `<div class="grid"><section id="route" aria-labelledby="route-h">${routeView(t, b)}</section><aside class="side"><section aria-label="Map">${mapView(t, b)}</section><section id="budget" aria-labelledby="budget-h">${budgetView(t, b)}</section></aside></div><section id="trip" aria-labelledby="trip-h" style="padding-bottom:32px">${tripView(t)}</section>`;
+  }
+
+  function renderChrome() {
+    $('nav').innerHTML = active() ? `<a href="#route">${esc(T.navRoute)}</a><a href="#budget">${esc(T.navBudget)}</a><a href="#trip">${esc(T.navTrip)}</a>` : '';
+    const sel = $('trip-select');
+    const list = Object.values(trips).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    sel.hidden = list.length === 0;
+    sel.innerHTML = list.map(t => `<option value="${esc(t.id)}"${t.id === activeId ? ' selected' : ''}>${esc(t.name || T.untitled)}</option>`).join('') + `<option value="__new">+ ${esc(T.newTrip)}</option>`;
+    $('lang').innerHTML = ['de', 'en'].map(l => `<button type="button" data-action="lang" data-lang="${l}" aria-pressed="${l === lang}">${l.toUpperCase()}</button>`).join('');
+    $('savestate').textContent = saveState;
+    $('foot').innerHTML = `<span>${esc(T.sources)}</span><span>${esc(store.mode === 'local' ? T.offlineNote : '')}${ui.dbSlow ? ' ' + esc(T.dbSlow) : ''}</span>`;
+  }
+
+  // ---------- views ----------
+  function emptyView() {
+    return `<div class="empty"><div><h1>${esc(T.emptyTitle)}</h1><p>${esc(T.emptyText)}</p>
+      <div class="actions"><button class="btn primary" type="button" data-action="new-trip">${esc(T.newTrip)}</button>
+      <button class="btn" type="button" data-action="import">${esc(T.importTrip)}</button>
+      <button class="btn" type="button" data-action="example">${esc(T.example)}</button></div>
+      <p class="small">${esc(T.emptyImportHint)}</p></div>
+      <div aria-hidden="true">${roadArt()}</div></div>`;
+  }
+  function roadArt() {
+    return `<svg viewBox="0 0 400 260"><path d="M0 200 L70 110 L120 160 L190 60 L260 150 L320 95 L400 190 L400 260 L0 260 Z" fill="var(--sunken)"/><path d="M200 260 C 210 220, 150 200, 175 170 S 250 140, 230 110" fill="none" stroke="var(--road)" stroke-width="10" stroke-linecap="round" stroke-dasharray="18 12"/><circle cx="230" cy="110" r="9" fill="var(--ink)"/><circle cx="175" cy="170" r="9" fill="var(--ink)"/><circle cx="203" cy="232" r="9" fill="var(--ink)"/></svg>`;
+  }
+
+  function summaryView(t, b) {
+    const sch = b.schedule;
+    const facts = [];
+    facts.push(sch.start ? `<span><b>${esc(longDate(sch.start))}</b> – <b>${esc(longDate(sch.end))}</b></span>` : `<span class="muted">${esc(T.noStart)}</span>`);
+    if (sch.days !== null) facts.push(`<span><b class="num">${sch.days}</b> ${esc(T.days)}</span>`);
+    facts.push(`<span><b class="num">${t.stops.length}</b> ${esc(T.stops)}</span>`);
+    facts.push(`<span><b class="num">${t.travelers}</b> ${esc(t.travelers === 1 ? T.traveler : T.travelers)}</span>`);
+    const max = Math.max(b.total[1], b.cap || 0, b.target || 0, 1) * 1.08;
+    const pct = v => (Math.max(0, Math.min(v, max)) / max * 100).toFixed(2) + '%';
+    const unknown = b.unknown.length ? `<a href="#budget" class="small">${esc(T.unknownCount(b.unknown.length))}</a>` : '';
+    return `<div class="summary"><div><div class="label">${esc(T.tripTitle)}</div><h1>${esc(t.name || T.untitled)}</h1><div class="facts">${facts.join('')}</div></div>
+      <div><div class="gauge-head"><div><div class="label">${esc(T.total)}</div><div class="total money">${esc(range(b.total))}</div></div>
+      <div style="text-align:right"><span class="pill ${b.status}">${esc(T.status[b.status])}</span><div>${unknown}</div></div></div>
+      <div class="gauge" role="img" aria-label="${esc(T.total + ' ' + range(b.total))}"><div class="rail"></div>
+      ${b.booked ? `<div class="bookedbar" style="width:${pct(b.booked)}"></div>` : ''}
+      <div class="band" style="left:${pct(b.total[0])};width:calc(${pct(b.total[1])} - ${pct(b.total[0])} + 3px)"></div>
+      ${b.target !== null ? `<div class="tick" style="left:${pct(b.target)}" title="${esc(T.target)}"></div>` : ''}
+      ${b.cap !== null ? `<div class="tick cap" style="left:${pct(b.cap)}" title="${esc(T.cap)}"></div>` : ''}</div>
+      <div class="gauge-legend"><span><i style="background:var(--accent)"></i>${esc(T.total)}</span>
+      ${b.booked ? `<span><i style="background:var(--ink)"></i>${esc(T.booked)} ${esc(money(b.booked))}</span>` : ''}
+      ${b.target !== null ? `<span><i style="background:var(--ink);width:3px"></i>${esc(T.target)} ${esc(money(b.target))}</span>` : ''}
+      ${b.cap !== null ? `<span><i style="background:var(--bad);width:3px"></i>${esc(T.cap)} ${esc(money(b.cap))}</span>` : ''}</div>
+      <div class="small muted" style="margin-top:4px">${esc(T.estimateNote)}</div></div></div>`;
+  }
+
+  function routeView(t, b) {
+    const sch = b.schedule;
+    const rows = [];
+    sch.items.forEach((it, i) => {
+      if (it.leg) rows.push(legView(t, it));
+      rows.push(stopView(t, it, b.perStop[i], sch));
+    });
+    return `<header><h2 id="route-h">${esc(T.routeTitle)}</h2><span class="small muted">${esc(T.endHint)}</span></header>
+      <ol class="road">${rows.join('')}</ol>${addView(t)}`;
+  }
+
+  function stopView(t, it, cost, sch) {
+    const s = it.stop, id = s.id, open = !!ui.open[id];
+    const last = it.index === t.stops.length - 1;
+    const isEnd = last && it.nights === 0 && it.index > 0;
+    const notes = sch.notes.filter(n => (n.type === 'wait' && n.stop === it.index) || (n.type === 'late' && n.stop === it.index)).map(n => n.type === 'wait'
+      ? `<div class="note">${esc(T.waitNote(n.nights, s.place.name, shortDate(n.until)))}</div>`
+      : `<div class="note bad">${esc(T.lateNote(n.days, shortDate(n.fixed)))}</div>`).join('');
+    const tags = [];
+    if (s.bookedLodging !== null && s.bookedLodging !== undefined && s.bookedLodging !== '') tags.push(`<span class="tag booked">${esc(T.isBooked)}</span>`);
+    else if (s.dailyOverride !== null && s.dailyOverride !== undefined && s.dailyOverride !== '') tags.push(`<span class="tag exact">${esc(T.exact)}</span>`);
+    else if (cost.stay[1] > 0) tags.push(`<span class="tag">${esc(T.estimate)}</span>`);
+    const dates = it.arrival ? `${esc(shortDate(it.arrival))} → ${esc(shortDate(C.addDays(it.arrival, it.nights + it.waitNights)))}` : '';
+    const links = it.arrival && it.nights > 0 ? C.links('stay', s.place, null, { checkin: it.arrival, checkout: C.addDays(it.arrival, it.nights + it.waitNights), travelers: t.travelers, lang, countryName }) : C.links('stay', s.place, null, { lang, countryName });
+    return `<li class="stop${isEnd ? ' end' : ''}" id="s-${esc(id)}"><div class="post num" aria-hidden="true">${it.index + 1}</div>
+      <div class="card"><div class="stop-head"><h3>${esc(s.place.name)}</h3><span class="cc">${esc(countryName(s.place.cc))}</span>
+      <span class="lvl" title="${esc(T.priceLevel)} ${it.level}/5">${dots(it.level)}</span></div>
+      <div class="stop-line"><span class="dates">${dates}</span>
+      <span class="stepper"><button type="button" data-action="nights" data-id="${esc(id)}" data-d="-1" aria-label="−1 ${esc(T.night)}">−</button><input id="n-${esc(id)}" type="number" min="0" max="365" value="${it.nights}" data-field="nights" data-id="${esc(id)}" aria-label="${esc(T.nights)}"><button type="button" data-action="nights" data-id="${esc(id)}" data-d="1" aria-label="+1 ${esc(T.night)}">+</button><span>${esc(it.nights === 1 ? T.night : T.nights)}</span></span>
+      <span class="cost"><span class="money">${esc(range(cost.stay))}</span> ${tags.join('')}</span>
+      <button class="btn ghost" type="button" data-action="toggle" data-id="${esc(id)}" aria-expanded="${open}">${esc(open ? T.close : T.details)}</button></div>
+      ${notes}
+      ${open ? `<div class="details">
+        ${it.index > 0 ? `<label class="field"><span>${esc(T.fixedDate)}</span><input id="fd-${esc(id)}" type="date" value="${esc(s.fixedArrival || '')}" data-field="fixedArrival" data-id="${esc(id)}"><small class="muted">${esc(T.fixedDateHint)}</small></label>` : ''}
+        <label class="field"><span>${esc(T.ownDaily)}</span><input id="od-${esc(id)}" type="number" min="0" step="1" inputmode="decimal" value="${esc(s.dailyOverride ?? '')}" placeholder="${esc(T.ownDailyHint)}" data-field="dailyOverride" data-id="${esc(id)}"></label>
+        <label class="field"><span>${esc(T.bookedLodging)}</span><input id="bl-${esc(id)}" type="number" min="0" step="1" inputmode="decimal" value="${esc(s.bookedLodging ?? '')}" data-field="bookedLodging" data-id="${esc(id)}"></label>
+        <label class="check full"><input id="lf-${esc(id)}" type="checkbox" ${s.lodgingFree ? 'checked' : ''} data-field="lodgingFree" data-id="${esc(id)}">${esc(T.lodgingFree)}</label>
+        <label class="field full"><span>${esc(T.note)}</span><input id="no-${esc(id)}" type="text" maxlength="300" value="${esc(s.note || '')}" data-field="note" data-id="${esc(id)}"></label>
+        <div class="full small muted">${esc(T.priceLevel)} ${it.level}/5 · ${esc(range(C.budget({ ...t, stops: [{ ...s, nights: 1, bookedLodging: null, fixedArrival: null }], fixed: [], budget: { reserve: 0 } }, ctx()).perStop[0].stay))} ${esc(T.perDay)}</div>
+        <div class="full linkrow">${links.map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(T.links[l.id])}</a>`).join('')}</div>
+        <div class="full actions"><button class="btn" type="button" data-action="move" data-id="${esc(id)}" data-d="-1" ${it.index === 0 ? 'disabled' : ''}>↑ ${esc(T.moveUp)}</button>
+        <button class="btn" type="button" data-action="move" data-id="${esc(id)}" data-d="1" ${last ? 'disabled' : ''}>↓ ${esc(T.moveDown)}</button>
+        <button class="btn danger" type="button" data-action="remove" data-id="${esc(id)}">${esc(T.remove)}</button></div>
+      </div>` : (s.note ? `<div class="small muted" style="margin-top:6px">${esc(s.note)}</div>` : '')}
+      </div></li>`;
+  }
+
+  function legView(t, it) {
+    const l = it.leg, key = l.key, open = !!ui.open[key];
+    const kid = 'l-' + key.replace(/[^a-zA-Z0-9-]/g, '_');
+    const price = l.price !== null ? `<span class="money">${esc(money(l.price))}</span> <span class="tag ${l.booked ? 'booked' : 'exact'}">${esc(l.booked ? T.isBooked : T.exact)}</span>` : `<span class="money">${esc(range(l.range))}</span> <span class="tag">${esc(T.estimate)}</span>`;
+    const extra = it.transitDays > 0 ? ` · ${esc(it.transitDays === 1 && l.hours <= 24 ? T.overnight : T.transitDays(it.transitDays))}` : '';
+    const links = C.links('leg', l.from.place, l.to.place, { date: it.arrival ? C.addDays(it.arrival, -it.transitDays) : null, countryName });
+    return `<li class="leg"><span></span><div class="leg-body"><div class="leg-sum"><b>${esc(T.modeShort[l.mode] || T.mode[l.mode])}</b><span>${esc(T.hours(l.hours))} · ${nf().format(l.km)} km${extra}</span>${price}
+      <button class="btn ghost small" type="button" data-action="toggle" data-id="${esc(key)}" aria-expanded="${open}">${esc(open ? T.close : T.details)}</button></div>
+      ${open ? `<div class="details">
+        <label class="field"><span>${esc(T.mode.auto)}</span><select id="${kid}-m" data-leg="${esc(key)}" data-field="mode">${C.MODES.map(m => `<option value="${m}"${l.chosenMode === m ? ' selected' : ''}>${esc(T.mode[m])}</option>`).join('')}</select></label>
+        <label class="field"><span>${esc(T.legPrice)}</span><input id="${kid}-p" type="number" min="0" step="1" inputmode="decimal" value="${esc(l.price ?? '')}" placeholder="${esc(range(l.range))}" data-leg="${esc(key)}" data-field="price"></label>
+        <label class="check"><input id="${kid}-b" type="checkbox" ${l.booked ? 'checked' : ''} ${l.price === null ? 'disabled' : ''} data-leg="${esc(key)}" data-field="booked">${esc(T.legBooked)}</label>
+        <div class="full linkrow">${links.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(T.links[x.id])}</a>`).join('')}</div>
+      </div>` : ''}</div></li>`;
+  }
+
+  function addView(t) {
+    const list = ui.results.length
+      ? `<ul class="results" id="results">${ui.results.map((p, i) => `<li><button type="button" id="r-${i}" data-action="pick" data-i="${i}"><span><b>${esc(p[0])}</b> <span class="muted">${esc(countryName(p[1]))}</span></span><span class="muted small num">${p[4] >= 1000 ? nf().format(Math.round(p[4] / 100) / 10) + (lang === 'de' ? ' Mio.' : 'M') : nf().format(Math.round(p[4])) + 'k'}</span></button></li>`).join('')}</ul>`
+      : (ui.query.trim().length >= 2 ? `<p class="small muted" id="results">${esc(places ? T.noResults : T.searching)}</p>` : '<div id="results"></div>');
+    const cc = Object.keys(countries).sort((a, b) => countryName(a).localeCompare(countryName(b), lang));
+    const custom = ui.custom ? `<div class="custom">
+      <label class="field"><span>${esc(T.customName)}</span><input id="c-name" type="text" maxlength="120"></label>
+      <label class="field"><span>${esc(T.customCountry)}</span><select id="c-cc"><option value=""></option>${cc.map(c => `<option value="${c}">${esc(countryName(c))}</option>`).join('')}</select></label>
+      <label class="field"><span>${esc(T.customCoords)}</span><input id="c-coords" type="text" placeholder="-49.33, -72.89" inputmode="decimal"></label>
+      <button class="btn primary" type="button" data-action="add-custom">${esc(T.addThis)}</button>
+      <p class="small muted full" style="grid-column:1/-1;margin:0">${esc(T.customCoordsHint)}</p>
+      ${ui.customErr ? `<p class="err" style="grid-column:1/-1;margin:0">${esc(ui.customErr)}</p>` : ''}</div>` : '';
+    return `<div class="add"><div class="post" aria-hidden="true">+</div><div class="card"><label class="label" for="search">${esc(T.addPlace)}</label>
+      <input id="search" type="text" autocomplete="off" placeholder="${esc(T.searchPlaceholder)}" value="${esc(ui.query)}" style="width:100%;margin-top:6px">
+      ${list}
+      <button class="btn ghost small" type="button" data-action="custom" aria-expanded="${ui.custom}" style="margin-top:6px">${esc(T.customPlace)}</button>${custom}</div></div>`;
+  }
+
+  // Map: equirectangular, land from Natural Earth, framed on the route.
+  let landPath = '';
+  function mapView(t, b) {
+    const pts = t.stops.map(s => s.place);
+    if (pts.length < 2 || !landPath) return `<div class="map" style="display:grid;place-items:center;padding:16px"><span class="small muted" style="text-align:center">${esc(T.mapEmpty)}</span></div>`;
+    let minX = Math.min(...pts.map(p => p.lon)), maxX = Math.max(...pts.map(p => p.lon));
+    let minY = Math.min(...pts.map(p => -p.lat)), maxY = Math.max(...pts.map(p => -p.lat));
+    let w = Math.max(maxX - minX, 6), h = Math.max(maxY - minY, 4);
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    const ratio = 16 / 11;
+    if (w / h > ratio) h = w / ratio; else w = h * ratio;
+    w *= 1.25; h *= 1.25;
+    const vb = [cx - w / 2, cy - h / 2, w, h].map(v => v.toFixed(3)).join(' ');
+    const r = w * 0.014;
+    const segs = b.schedule.items.filter(it => it.leg).map(it => {
+      const a = it.leg.from.place, c = it.leg.to.place;
+      return `<line class="route${it.leg.mode === 'flight' ? ' fly' : ''}" x1="${a.lon}" y1="${-a.lat}" x2="${c.lon}" y2="${-c.lat}" vector-effect="non-scaling-stroke" stroke-width="2"/>`;
+    }).join('');
+    const last = pts.length - 1;
+    const dotsSvg = pts.map((p, i) => `<g><circle class="dot${i === last && t.stops[last].nights === 0 ? ' end' : ''}" cx="${p.lon}" cy="${-p.lat}" r="${r}" vector-effect="non-scaling-stroke" stroke-width="1.5"><title>${esc((i + 1) + '. ' + p.name)}</title></circle><text x="${p.lon}" y="${-p.lat + r * 0.42}" font-size="${(r * 1.15).toFixed(3)}" text-anchor="middle">${i + 1}</text></g>`).join('');
+    return `<svg class="map" viewBox="${vb}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${esc(T.routeTitle + ': ' + pts.map(p => p.name).join(' → '))}"><path class="land" d="${landPath}" vector-effect="non-scaling-stroke" stroke-width="1"/>${segs}${dotsSvg}</svg>`;
+  }
+
+  function budgetView(t, b) {
+    const cats = ['lodging', 'food', 'other', 'transfers', 'fixed', 'reserve'];
+    const missing = b.unknown.map(u => `<li>${esc(u.type === 'fixed' ? T.missing.fixed(u.key) : T.missing[u.type])}</li>`).join('');
+    const fixed = t.fixed.map(f => `<span>${esc(T.fixed[f.key])}</span><input id="fx-${f.key}" type="number" min="0" step="1" inputmode="decimal" value="${esc(f.amount ?? '')}" data-fixed="${f.key}" data-field="amount" aria-label="${esc(T.fixed[f.key])}"><label class="check small"><input id="fxb-${f.key}" type="checkbox" ${f.booked ? 'checked' : ''} ${f.amount === null || f.amount === '' ? 'disabled' : ''} data-fixed="${f.key}" data-field="booked">${esc(T.isBooked)}</label>`).join('');
+    const perStop = b.schedule.items.map((it, i) => `<tr><td>${it.index + 1}. ${esc(it.stop.place.name)} <span class="muted small">${plural(it.nights + it.waitNights, T.night, T.nights)}</span></td><td class="r money">${esc(range(b.perStop[i].stay))}</td><td class="r money muted">${it.leg ? esc(range(b.perStop[i].leg)) : ''}</td></tr>`).join('');
+    return `<header><h2 id="budget-h">${esc(T.budgetTitle)}</h2></header><div class="panel">
+      <table><tbody>${cats.map(k => `<tr><td>${esc(T.categories[k])}</td><td class="r money">${esc(range(b.categories[k]))}</td></tr>`).join('')}
+      <tr class="sum"><td>${esc(T.total)}</td><td class="r money">${esc(range(b.total))}</td></tr></tbody></table>
+      ${missing ? `<div style="margin-top:12px"><div class="label">${esc(T.missingTitle)}</div><ul class="missing">${missing}</ul></div>` : ''}</div>
+      <div class="panel" style="margin-top:16px"><div class="label">${esc(T.fixedTitle)}</div><p class="small muted" style="margin:4px 0 10px">${esc(T.fixedHint)}</p><div class="fixed-grid">${fixed}</div></div>
+      <details class="panel" style="margin-top:16px"><summary>${esc(T.perStopTitle)}</summary><div style="overflow-x:auto"><table><tbody>${perStop}</tbody></table></div></details>
+      <details class="panel" style="margin-top:16px"><summary>${esc(T.howEstimated)}</summary><p class="small muted">${esc(T.howText)}</p></details>`;
+  }
+
+  function tripView(t) {
+    const bd = t.budget || {};
+    return `<header><h2 id="trip-h">${esc(T.tripTitle)}</h2></header><div class="panel"><div class="settings">
+      <label class="field"><span>${esc(T.tripName)}</span><input id="t-name" type="text" maxlength="80" value="${esc(t.name)}" data-trip="name"></label>
+      <label class="field"><span>${esc(T.start)}</span><input id="t-start" type="date" value="${esc(t.start || '')}" data-trip="start"></label>
+      <label class="field"><span>${esc(T.travelers)}</span><input id="t-trav" type="number" min="1" max="12" value="${t.travelers}" data-trip="travelers"></label>
+      <label class="field"><span>${esc(T.style)}</span><select id="t-style" data-trip="style">${C.STYLES.map(s => `<option value="${s}"${t.style === s ? ' selected' : ''}>${esc(T.styles[s])}</option>`).join('')}</select></label>
+      <label class="field"><span>${esc(T.targetBudget)}</span><input id="t-target" type="number" min="0" step="50" value="${esc(bd.target ?? '')}" data-trip="target"></label>
+      <label class="field"><span>${esc(T.capBudget)}</span><input id="t-cap" type="number" min="0" step="50" value="${esc(bd.cap ?? '')}" data-trip="cap"></label>
+      <label class="field"><span>${esc(T.reserveBudget)}</span><input id="t-reserve" type="number" min="0" step="50" value="${esc(bd.reserve ?? '')}" data-trip="reserve"></label>
+      </div><div class="danger-zone">
+      <button class="btn" type="button" data-action="export">${esc(T.exportTrip)}</button>
+      <button class="btn" type="button" data-action="import">${esc(T.importTrip)}</button>
+      ${ui.confirmDelete ? `<span>${esc(T.deleteConfirm)}</span><button class="btn danger" type="button" data-action="delete-yes">${esc(T.yesDelete)}</button><button class="btn" type="button" data-action="delete-no">${esc(T.cancel)}</button>` : `<button class="btn danger" type="button" data-action="delete">${esc(T.deleteTrip)}</button>`}
+      </div></div>`;
+  }
+
+  // ---------- editing ----------
+  function edit(fn) {
+    const t = active();
+    if (!t) return;
+    const next = clone(t);
+    fn(next);
+    next.updatedAt = new Date().toISOString();
+    pruneLegs(next);
+    trips[next.id] = next;
+    queueSave(next.id);
+    render();
+  }
+  function pruneLegs(t) {
+    const keep = new Set();
+    for (let i = 1; i < t.stops.length; i++) keep.add(C.legKey(t.stops[i - 1], t.stops[i]));
+    for (const k of Object.keys(t.legs || {})) if (!keep.has(k)) delete t.legs[k];
+  }
+  const numOrNull = v => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Math.round(Number(v) * 100) / 100);
+  const findStop = (t, id) => t.stops.find(s => s.id === id);
+
+  function addPlace(place) {
+    edit(t => {
+      const first = t.stops.length === 0;
+      t.stops.push({ id: C.newId('stop'), place, nights: first ? 2 : 3, fixedArrival: null, dailyOverride: null, lodgingFree: false, bookedLodging: null, note: '' });
+    });
+    ui.query = ''; ui.results = []; ui.custom = false; ui.customErr = '';
+    toast(place.name + ' ✓');
+  }
+
+  function createTrip(trip) {
+    trips[trip.id] = trip;
+    activeId = trip.id;
+    ls.set('twr2-active', activeId);
+    queueSave(trip.id);
+    ui.confirmDelete = false;
+    render();
+  }
+  function blankTrip() {
+    const d = new Date(); d.setUTCMonth(d.getUTCMonth() + 1, 1);
+    const t = C.newTrip({ name: lang === 'de' ? 'Neue Reise' : 'New trip', start: d.toISOString().slice(0, 10) });
+    t.updatedAt = new Date().toISOString();
+    return t;
+  }
+  function exampleTrip() {
+    const t = C.newTrip({ name: T.exampleName, start: '2027-04-12', target: 1800, cap: 2300, reserve: 300 });
+    const P = (name, cc, lat, lon, nights) => ({ id: C.newId('stop'), place: { name, cc, lat, lon }, nights, fixedArrival: null, dailyOverride: null, lodgingFree: false, bookedLodging: null, note: '' });
+    t.stops = [P('Zagreb', 'HR', 45.815, 15.982, 2), P('Sarajevo', 'BA', 43.856, 18.413, 3), P('Mostar', 'BA', 43.343, 17.808, 2), P('Kotor', 'ME', 42.424, 18.771, 3),
+      P('Tirana', 'AL', 41.328, 19.819, 2), P('Berat', 'AL', 40.706, 19.952, 2), P('Ohrid', 'MK', 41.117, 20.802, 3), P('Skopje', 'MK', 41.997, 21.428, 0)];
+    const amounts = { outbound: 120, return: 140, insurance: 45, visa: 0, gear: 0, other: 0 };
+    t.fixed.forEach(f => { f.amount = amounts[f.key]; });
+    t.updatedAt = new Date().toISOString();
+    return t;
+  }
+
+  // ---------- events ----------
+  document.addEventListener('click', e => {
+    const el = e.target.closest('[data-action]');
+    if (!el) return;
+    const a = el.dataset.action, id = el.dataset.id;
+    if (a === 'lang') { lang = el.dataset.lang; T = I[lang]; ls.set('twr2-lang', lang); render(); return; }
+    if (a === 'new-trip') { createTrip(blankTrip()); return; }
+    if (a === 'example') { createTrip(exampleTrip()); return; }
+    if (a === 'import') { $('file-import').value = ''; $('file-import').click(); return; }
+    if (a === 'export') { exportTrip(); return; }
+    if (a === 'toggle') { ui.open[id] = !ui.open[id]; render(); return; }
+    if (a === 'nights') { edit(t => { const s = findStop(t, id); s.nights = Math.max(0, Math.min(365, (Number(s.nights) || 0) + Number(el.dataset.d))); }); return; }
+    if (a === 'move') {
+      edit(t => { const i = t.stops.findIndex(s => s.id === id), j = i + Number(el.dataset.d); if (j < 0 || j >= t.stops.length) return; [t.stops[i], t.stops[j]] = [t.stops[j], t.stops[i]]; });
+      return;
+    }
+    if (a === 'remove') { edit(t => { t.stops = t.stops.filter(s => s.id !== id); }); return; }
+    if (a === 'pick') { const p = ui.results[Number(el.dataset.i)]; if (p) addPlace({ name: p[0], cc: p[1], lat: p[2], lon: p[3] }); return; }
+    if (a === 'custom') { ui.custom = !ui.custom; ui.customErr = ''; render(); return; }
+    if (a === 'add-custom') { addCustom(); return; }
+    if (a === 'delete') { ui.confirmDelete = true; render(); return; }
+    if (a === 'delete-no') { ui.confirmDelete = false; render(); return; }
+    if (a === 'delete-yes') { deleteTrip(); return; }
+  });
+
+  document.addEventListener('change', e => {
+    const el = e.target;
+    if (el.id === 'trip-select') {
+      if (el.value === '__new') { createTrip(blankTrip()); return; }
+      activeId = el.value; ls.set('twr2-active', activeId); ui.confirmDelete = false; ui.open = {}; render(); return;
+    }
+    if (el.id === 'file-import') { const f = el.files && el.files[0]; if (f) importFile(f); return; }
+    const field = el.dataset.field;
+    if (el.dataset.id && field) {
+      edit(t => {
+        const s = findStop(t, el.dataset.id); if (!s) return;
+        if (field === 'nights') s.nights = Math.max(0, Math.min(365, Math.round(Number(el.value) || 0)));
+        else if (field === 'fixedArrival') s.fixedArrival = C.validDate(el.value) ? el.value : null;
+        else if (field === 'dailyOverride' || field === 'bookedLodging') s[field] = numOrNull(el.value);
+        else if (field === 'lodgingFree') s.lodgingFree = el.checked;
+        else if (field === 'note') s.note = el.value.slice(0, 300);
+      });
+      return;
+    }
+    if (el.dataset.leg && field) {
+      edit(t => {
+        const cur = t.legs[el.dataset.leg] || { mode: 'auto', price: null, booked: false };
+        if (field === 'mode') cur.mode = C.MODES.includes(el.value) ? el.value : 'auto';
+        else if (field === 'price') { cur.price = numOrNull(el.value); if (cur.price === null) cur.booked = false; }
+        else if (field === 'booked') cur.booked = el.checked && cur.price !== null;
+        t.legs[el.dataset.leg] = cur;
+      });
+      return;
+    }
+    if (el.dataset.fixed && field) {
+      edit(t => {
+        const f = t.fixed.find(x => x.key === el.dataset.fixed); if (!f) return;
+        if (field === 'amount') { f.amount = numOrNull(el.value); if (f.amount === null) f.booked = false; }
+        else f.booked = el.checked && f.amount !== null;
+      });
+      return;
+    }
+    if (el.dataset.trip) {
+      const k = el.dataset.trip;
+      edit(t => {
+        if (k === 'name') t.name = el.value.slice(0, 80);
+        else if (k === 'start') t.start = C.validDate(el.value) ? el.value : null;
+        else if (k === 'travelers') t.travelers = Math.max(1, Math.min(12, Math.round(Number(el.value) || 1)));
+        else if (k === 'style') t.style = C.STYLES.includes(el.value) ? el.value : 'hostel';
+        else t.budget[k] = numOrNull(el.value);
+      });
+    }
+  });
+
+  let searchTimer = 0;
+  document.addEventListener('input', e => {
+    if (e.target.id !== 'search') return;
+    ui.query = e.target.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(runSearch, 120);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.target.id === 'search' && e.key === 'Enter' && ui.results[0]) { e.preventDefault(); const p = ui.results[0]; addPlace({ name: p[0], cc: p[1], lat: p[2], lon: p[3] }); }
+  });
+  document.addEventListener('focusin', e => { if (e.target.id === 'search') loadPlaces(); });
+
+  async function runSearch() {
+    if (ui.query.trim().length < 2) { ui.results = []; updateResults(); return; }
+    if (!places) { updateResults(); await loadPlaces(); }
+    ui.results = places ? C.searchPlaces(places, ui.query, { limit: 10 }) : [];
+    updateResults();
+  }
+  // Update only the result list so typing keeps its focus and caret.
+  function updateResults() {
+    const holder = document.getElementById('results');
+    if (!holder) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = addView(active() || { stops: [] });
+    const fresh = tmp.querySelector('#results');
+    if (fresh) holder.replaceWith(fresh);
+  }
+  function loadPlaces() {
+    if (places || placesLoading) return placesLoading;
+    placesLoading = fetch('data/places.tsv').then(r => { if (!r.ok) throw new Error('places'); return r.text(); })
+      .then(txt => { places = C.parsePlaces(txt); })
+      .catch(() => { placesLoading = null; });
+    return placesLoading;
+  }
+
+  function addCustom() {
+    const name = ($('c-name').value || '').trim();
+    const cc = $('c-cc').value;
+    const m = String($('c-coords').value || '').replace(/[°NnEe]/g, '').match(/(-?\d+(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d+(?:[.,]\d+)?)/);
+    if (!name) { ui.customErr = T.nameMissing; render(); return; }
+    if (!cc) { ui.customErr = T.countryMissing; render(); return; }
+    const lat = m ? Number(m[1].replace(',', '.')) : NaN, lon = m ? Number(m[2].replace(',', '.')) : NaN;
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) { ui.customErr = T.coordsInvalid; render(); return; }
+    addPlace({ name: name.slice(0, 120), cc, lat, lon, custom: true });
+  }
+
+  // ---------- import / export ----------
+  async function importFile(file) {
+    try {
+      if (file.size > 8 * 1024 * 1024) throw new Error('size');
+      const doc = JSON.parse(await file.text());
+      let trip, stats;
+      if (doc && doc.app === 'worn-road-v2' && doc.trip && Array.isArray(doc.trip.stops)) {
+        trip = sanitizeTrip(doc.trip);
+        trip.id = C.newId('trip');
+        stats = { stops: trip.stops.length, bookings: 0, unmatchedCountries: 0 };
+      } else {
+        ({ trip, stats } = C.importV1(doc, countries));
+      }
+      trip.updatedAt = new Date().toISOString();
+      createTrip(trip);
+      toast(T.importDone(stats));
+    } catch (err) {
+      toast(T.importFailed);
+    }
+  }
+  // Keep only known fields with sane types from an exported file.
+  function sanitizeTrip(raw) {
+    const t = C.newTrip({ name: String(raw.name || '').slice(0, 80), start: raw.start, target: numOrNull(raw.budget && raw.budget.target), cap: numOrNull(raw.budget && raw.budget.cap), reserve: numOrNull(raw.budget && raw.budget.reserve) });
+    t.travelers = Math.max(1, Math.min(12, Math.round(Number(raw.travelers) || 1)));
+    t.style = C.STYLES.includes(raw.style) ? raw.style : 'hostel';
+    t.stops = (raw.stops || []).slice(0, 300).filter(s => s && s.place && Number.isFinite(+s.place.lat) && Number.isFinite(+s.place.lon)).map(s => ({
+      id: String(s.id || C.newId('stop')).replace(/[^a-zA-Z0-9-]/g, '').slice(0, 60) || C.newId('stop'),
+      place: { name: String(s.place.name || '?').slice(0, 120), cc: /^[A-Z]{2}$/.test(s.place.cc) ? s.place.cc : '', lat: +s.place.lat, lon: +s.place.lon, custom: !!s.place.custom },
+      nights: Math.max(0, Math.min(365, Math.round(Number(s.nights) || 0))), fixedArrival: C.validDate(s.fixedArrival) ? s.fixedArrival : null,
+      dailyOverride: numOrNull(s.dailyOverride), lodgingFree: !!s.lodgingFree, bookedLodging: numOrNull(s.bookedLodging), note: String(s.note || '').slice(0, 300)
+    }));
+    for (const [k, v] of Object.entries(raw.legs || {})) {
+      if (typeof k === 'string' && k.length < 130 && v && typeof v === 'object') t.legs[k] = { mode: C.MODES.includes(v.mode) ? v.mode : 'auto', price: numOrNull(v.price), booked: !!v.booked && numOrNull(v.price) !== null };
+    }
+    for (const f of t.fixed) {
+      const src = (raw.fixed || []).find(x => x && x.key === f.key);
+      if (src) { f.amount = numOrNull(src.amount); f.booked = !!src.booked && f.amount !== null; }
+    }
+    pruneLegs(t);
+    return t;
+  }
+  async function exportTrip() {
+    const t = active(); if (!t) return;
+    const data = JSON.stringify({ app: 'worn-road-v2', version: 1, exportedAt: new Date().toISOString(), trip: t }, null, 2);
+    const name = (t.name || 'trip').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'trip';
+    try {
+      const dl = await window.claude?.use?.('downloads');
+      if (!dl) { toast(T.exportUnavailable); return; }
+      await dl.save({ filename: `worn-road-${name}.json`, data });
+    } catch (err) {
+      toast(err && err.code === 'declined' ? T.exportFailed : T.exportUnavailable);
+    }
+  }
+  function deleteTrip() {
+    const t = active(); if (!t) return;
+    delete trips[t.id];
+    dirty.delete(t.id);
+    if (store.mode === 'db') store.col.doc(t.id).delete().catch(() => toast(T.saveFailed));
+    else saveLocal();
+    activeId = Object.keys(trips)[0] || null;
+    ls.set('twr2-active', activeId || '');
+    ui.confirmDelete = false;
+    render();
+  }
+
+  // ---------- storage ----------
+  function queueSave(id) {
+    dirty.add(id);
+    saveState = T.saving;
+    $('savestate').textContent = saveState;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flush, 700);
+  }
+  async function flush() {
+    if (store.mode === 'pending') { saveTimer = setTimeout(flush, 1000); return; }
+    if (store.mode === 'local') { dirty.clear(); saveLocal(); saveState = T.saved; render(); return; }
+    const ids = [...dirty];
+    dirty.clear();
+    let failed = false;
+    await Promise.all(ids.map(async id => {
+      const t = trips[id];
+      if (!t) return;
+      // One write at a time per document.
+      const prev = writing[id] || Promise.resolve();
+      writing[id] = prev.then(() => store.col.doc(id).set(clone(t))).catch(() => { failed = true; dirty.add(id); });
+      await writing[id];
+    }));
+    saveState = failed ? '' : T.saved;
+    if (failed) toast(T.saveFailed);
+    render();
+  }
+  function saveLocal() { ls.set('twr2-trips', JSON.stringify(trips)); }
+  function loadLocal() {
+    try { const raw = JSON.parse(ls.get('twr2-trips') || '{}'); if (raw && typeof raw === 'object') return raw; } catch (e) { /* ignore */ }
+    return {};
+  }
+
+  async function connectStore() {
+    let db = null, uid = null;
+    try {
+      const user = await window.claude?.use?.('user');
+      uid = user ? await user.id() : null;
+      db = uid ? await window.claude.use('db') : null;
+    } catch (e) { db = null; }
+    if (!db || !uid) {
+      store.mode = 'local';
+      trips = { ...loadLocal(), ...trips };
+      ui.loaded = true;
+      if (!trips[activeId]) activeId = Object.keys(trips)[0] || null;
+      if (dirty.size) flush();
+      render();
+      return;
+    }
+    store.db = db; store.uid = uid; store.col = db.collection('data/users/' + uid);
+    store.mode = 'db';
+    const slow = setTimeout(() => { ui.dbSlow = true; ui.loaded = true; render(); }, 10000);
+    store.col.onSnapshot(snap => {
+      if (!snap.metadata.fromCache) { clearTimeout(slow); ui.dbSlow = false; }
+      for (const d of snap.docs) {
+        const data = d.data();
+        if (!data || data.kind !== 'trip') continue;
+        if (dirty.has(d.id)) continue; // a newer local edit is on its way
+        const local = trips[d.id];
+        if (!local || String(data.updatedAt || '') >= String(local.updatedAt || '')) trips[d.id] = clone(data);
+      }
+      for (const ch of snap.docChanges()) if (ch.type === 'removed' && !dirty.has(ch.doc.id)) delete trips[ch.doc.id];
+      ui.loaded = true;
+      if (!trips[activeId]) activeId = Object.keys(trips).sort((a, b) => String(trips[b].updatedAt || '').localeCompare(String(trips[a].updatedAt || '')))[0] || null;
+      render();
+    }, () => { clearTimeout(slow); ui.dbSlow = true; ui.loaded = true; render(); });
+    if (dirty.size) flush();
+  }
+
+  // ---------- misc ----------
+  let toastTimer = 0;
+  function toast(msg) {
+    const el = $('toast');
+    el.textContent = msg; el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 4200);
+  }
+
+  async function boot() {
+    try {
+      const [cRes, lRes] = await Promise.all([fetch('data/countries.json'), fetch('data/land.json')]);
+      countries = await cRes.json();
+      const rings = await lRes.json();
+      landPath = rings.map(r => 'M' + r.map(([x, y]) => x + ' ' + (-y)).join('L') + 'Z').join('');
+    } catch (e) { /* the page still works without names and map */ }
+    render();
+    connectStore();
+  }
+  render();
+  boot();
+})();
