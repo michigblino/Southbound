@@ -102,3 +102,10 @@ test('refine prompt asks for one line, not three', () => {
   assert.doesNotMatch(p, /drei Zeilen/);
   assert.match(p, /genau EINER Zeile/);
 });
+
+test('partial line: finished stops are readable before the variant is complete', () => {
+  const raw = '{"title":"B","idea":"Mehr \\"Bolivien\\"","why":"x","stops":[{"name":"La Paz","country":"BO","lat":-16.5,"lon":-68.15,"nights":4},{"name":"Sucre","country":"BO","lat":-19.04,"lon":-65.26,"nights":6},{"name":"Uyu';
+  const r = P.parseVariantLines(raw);
+  assert.equal(r.writing.idea, 'Mehr "Bolivien"');
+  assert.deepEqual(r.writing.stops.map(s => [s.name, s.nights]), [['La Paz', 4], ['Sucre', 6]]);
+});

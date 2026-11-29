@@ -122,21 +122,22 @@
     return base + head + JSON.stringify(plain) + '\n' + check + wish + fmt;
   }
 
+  function cleanStop(s) {
+    if (!s || typeof s !== 'object') return null;
+    const name = str(s.name, 120);
+    if (!name) return null;
+    const cc = typeof s.country === 'string' && /^[A-Za-z]{2}$/.test(s.country.trim()) ? s.country.trim().toUpperCase() : '';
+    return {
+      name, country: cc, lat: coord(s.lat, 90), lon: coord(s.lon, 180),
+      nights: int(s.nights, 0, 180) ?? 2, why: str(s.why, 280), offbeat: s.offbeat === true,
+      climate: str(s.climate, 100), climateFit: int(s.climateFit, 1, 5), event: str(s.event, 160),
+      fixedDate: C.validDate(s.fixedDate) ? s.fixedDate : null
+    };
+  }
   /** Clean one variant from Claude's answer. Returns null when nothing usable is left. */
   function cleanVariant(raw) {
     if (!raw || typeof raw !== 'object') return null;
-    const stops = (Array.isArray(raw.stops) ? raw.stops : []).slice(0, 30).map(s => {
-      if (!s || typeof s !== 'object') return null;
-      const name = str(s.name, 120);
-      if (!name) return null;
-      const cc = typeof s.country === 'string' && /^[A-Za-z]{2}$/.test(s.country.trim()) ? s.country.trim().toUpperCase() : '';
-      return {
-        name, country: cc, lat: coord(s.lat, 90), lon: coord(s.lon, 180),
-        nights: int(s.nights, 0, 180) ?? 2, why: str(s.why, 280), offbeat: s.offbeat === true,
-        climate: str(s.climate, 100), climateFit: int(s.climateFit, 1, 5), event: str(s.event, 160),
-        fixedDate: C.validDate(s.fixedDate) ? s.fixedDate : null
-      };
-    }).filter(Boolean);
+    const stops = (Array.isArray(raw.stops) ? raw.stops : []).slice(0, 30).map(cleanStop).filter(Boolean);
     if (!stops.length) return null;
     return { title: str(raw.title, 80) || '–', idea: str(raw.idea, 240), why: str(raw.why, 700), transport: str(raw.transport, 500), risks: str(raw.risks, 500), stops };
   }
@@ -241,6 +242,19 @@
     return { trip, budget: b, days, requested, transferHours: Math.round(transferHours), hoursPerWeek: Math.round(hoursPerWeek), flights, climate, offbeatShare, fit, score, parts, penalty, issues, unresolved };
   }
 
+  /** What can already be read from a variant line that is still being written: its texts and every finished stop. */
+  function partialVariant(raw) {
+    const text = key => { const m = raw.match(new RegExp('"' + key + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.){1,700})"')); if (!m) return ''; try { return JSON.parse('"' + m[1] + '"'); } catch (e) { return m[1]; } };
+    const stops = [];
+    const at = raw.indexOf('"stops"');
+    if (at >= 0) {
+      for (const m of raw.slice(at).matchAll(/\{[^{}]*\}/g)) {
+        try { const s = cleanStop(JSON.parse(m[0])); if (s) stops.push(s); } catch (e) { /* half-written object */ }
+      }
+    }
+    return { idea: text('idea'), stops };
+  }
+
   /** Read JSON Lines as they stream: finished variants, plus the place names of the line still being written. */
   function parseVariantLines(text) {
     const variants = [];
@@ -263,7 +277,7 @@
     }
     const names = [...pending.matchAll(/"name"\s*:\s*"([^"]{1,80})"/g)].map(m => m[1]);
     const title = (pending.match(/"title"\s*:\s*"([^"]{1,80})"/) || [])[1] || '';
-    return { variants: variants.slice(0, 3), writing: pending ? { title, names } : null };
+    return { variants: variants.slice(0, 3), writing: pending ? { title, names, ...partialVariant(pending) } : null };
   }
   /** Whole answer: JSON Lines first, then the older single-object shapes. */
   function parseAnswer(text) {
@@ -277,7 +291,7 @@
     return [];
   }
 
-  const api = { PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
+  const api = { PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
   g.WornPlan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

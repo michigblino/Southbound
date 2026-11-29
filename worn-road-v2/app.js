@@ -579,7 +579,7 @@
 
   // ---------- route proposals (stage 2) ----------
   const P = window.WornPlan;
-  const plan = { sample: null, checked: false, form: null, running: false, ctl: null, phase: '', error: '', variants: [], evals: [], basedOn: null, refining: -1, feedback: {} };
+  const plan = { sample: null, checked: false, form: null, live: null, running: false, ctl: null, phase: '', error: '', variants: [], evals: [], basedOn: null, refining: -1, feedback: {} };
   try {
     const saved = JSON.parse(ls.get('twr2-plan') || 'null');
     if (saved && saved.form && Array.isArray(saved.variants)) { plan.form = saved.form; plan.variants = saved.variants.map(P.cleanVariant).filter(Boolean); plan.basedOn = saved.basedOn || null; }
@@ -638,6 +638,7 @@
       ${plan.checked && !plan.sample ? `<p class="note">${esc(T.planUnavailable)}</p>` : ''}
       <p class="small" id="plan-status" aria-live="polite">${plan.running && plan.refining < 0 ? esc(plan.phase) : ''}</p>
       ${plan.error ? `<p class="note bad">${esc(plan.error)}</p>` : ''}
+      ${plan.live ? (plan.running ? `<div class="live" id="plan-live" aria-live="off">${liveHtml()}</div>` : `<details class="live-log"><summary>${esc(T.liveLog)}</summary><div class="live">${liveHtml()}</div></details>`) : ''}
     </form>`;
     const waiting = plan.running && plan.refining < 0 ? Array.from({ length: Math.max(0, 3 - plan.variants.length) }, (_, k) => `<article class="panel variant pending"><div class="v-head"><span class="v-letter">${'ABC'[plan.variants.length + k]}</span><h3 class="muted">…</h3></div></article>`).join('') : '';
     const results = plan.variants.length || waiting ? `<p class="small muted">${esc(T.aiNote)}</p><div class="variants">${plan.variants.map((v, i) => variantView(v, plan.evals[i], i, disabled)).join('')}${waiting}</div>` : '';
@@ -732,13 +733,86 @@
     for (const id of ['plan-status', 'refine-status']) { const el = document.getElementById(id); if (el) el.textContent = label; }
   }
 
+  // ---------- live log: what is being sent, written and calculated right now ----------
+  function liveBrief(f, current) {
+    const n = Number(f.travelers) || 1;
+    const out = [T.liveRequest(f.days, f.start ? longDate(f.start) : '', n === 1 ? T.traveler : T.travelersLabel, n, T.styles[f.style], T.paces[f.pace])];
+    const perDay = P.dailyBudget(formForCalc());
+    if (f.target !== '' && f.target !== null) out.push(T.liveBudget(money(Number(f.target)), f.cap !== '' && f.cap !== null ? money(Number(f.cap)) : '', perDay !== null ? money(perDay) : ''));
+    if ((f.interests || []).length) out.push(T.pf.interests + ': ' + f.interests.map(i => T.interestNames[i]).join(', ') + ' · ' + T.pf.offbeat + ': ' + T.offbeats[f.offbeat]);
+    if (current) out.push(T.liveCurrent(current.length));
+    out.push(T.liveModel(!!f.thorough));
+    return out;
+  }
+  function placeOf(s) {
+    const r = places ? P.resolveStop(s, places) : (s.lat !== null && s.lon !== null ? { name: s.name, cc: s.country, lat: s.lat, lon: s.lon } : null);
+    return r;
+  }
+  function liveStops(stops) {
+    const f = formForCalc();
+    const rows = [];
+    let lo = 0, hi = 0, prev = null;
+    stops.forEach((s, k) => {
+      const pl = placeOf(s);
+      if (k > 0) {
+        if (prev && pl) {
+          const region = cc => (countries[cc] ? countries[cc][2] : null);
+          const est = C.estimateLeg(prev, pl, { travelers: f.travelers, style: f.style, levelFrom: C.priceLevel(prev.cc, countries), levelTo: C.priceLevel(pl.cc, countries), sameRegion: region(prev.cc) && region(pl.cc) ? region(prev.cc) === region(pl.cc) : undefined });
+          lo += est.range[0]; hi += est.range[1];
+          rows.push(`<li class="leg-row">↓ ${esc(T.modeShort[est.mode] || est.mode)} ${esc(T.hours(est.hours))} · ${nf().format(est.km)} km · ${esc(range(est.range))}</li>`);
+        } else rows.push(`<li class="leg-row">↓ ${esc(T.liveNoCoords)}</li>`);
+      }
+      let cost = '';
+      if (pl) {
+        const d = C.dailyCost(C.priceLevel(pl.cc, countries), f.style, f.travelers, false);
+        const a = (d.lodging[0] + d.food[0] + d.other[0]) * s.nights, b = (d.lodging[1] + d.food[1] + d.other[1]) * s.nights;
+        lo += a; hi += b;
+        cost = ` · ${esc(range([a, b]))}`;
+      }
+      rows.push(`<li><b>${esc(s.name)}</b> <span class="muted">${esc(countryName(s.country))} · ${plural(s.nights, T.night, T.nights)}${cost}</span>${s.offbeat ? ' ◆' : ''}</li>`);
+      prev = pl;
+    });
+    return { rows: rows.join(''), lo, hi };
+  }
+  function liveHtml() {
+    const L = plan.live;
+    if (!L) return '';
+    const secs = plan.running && plan.startedAt ? Math.round((Date.now() - plan.startedAt) / 1000) : null;
+    const parts = [`<div class="live-step done"><div class="label">${esc(T.liveSentTitle)}</div><ul>${L.brief.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`];
+    plan.variants.forEach((v, i) => {
+      const ev = plan.evals[i];
+      const sum = ev ? T.liveChecked(v.stops.length, ev.days !== null ? T.daysOf(ev.days, ev.requested) : '', range(ev.budget.total), T.fit[ev.fit], T.perWeek(ev.hoursPerWeek), ev.issues.length) : T.planChecking;
+      parts.push(`<div class="live-step done"><div class="label">✓ ${esc(T.variantLabel)} ${'ABC'[i]} · ${esc(v.title)}</div><p>${esc(sum)}</p></div>`);
+    });
+    if (plan.running) {
+      const w = L.writing;
+      if (w && (w.title || w.stops.length)) {
+        const st = liveStops(w.stops);
+        parts.push(`<div class="live-step now"><div class="label">✎ ${esc(T.variantLabel)} ${'ABC'[Math.min(2, plan.variants.length)]}${w.title ? ' · ' + esc(w.title) : ''}</div>${w.idea ? `<p class="muted">${esc(w.idea)}</p>` : ''}<ol class="live-stops">${st.rows}</ol>${w.stops.length ? `<p class="small">${esc(T.liveSoFar(range([st.lo, st.hi])))}</p>` : ''}</div>`);
+      } else if (plan.variants.length < 3) {
+        parts.push(`<div class="live-step now"><div class="label">… ${esc(plan.variants.length ? T.liveNext : T.liveThinking)}</div></div>`);
+      }
+      if (secs !== null) parts.push(`<p class="small muted">${esc(T.liveElapsed(secs))}</p>`);
+    }
+    return parts.join('');
+  }
+  let liveFrame = 0;
+  function updateLive() {
+    if (liveFrame) return;
+    liveFrame = requestAnimationFrame(() => {
+      liveFrame = 0;
+      const el = document.getElementById('plan-live');
+      if (el) el.innerHTML = liveHtml();
+    });
+  }
+
   // Fast by default: the everyday model with little thinking. "Thorough" uses the most capable model.
   const sampleOpts = () => (plan.form && plan.form.thorough ? { modelTier: 'complex', effort: 'medium' } : { modelTier: 'default', effort: 'low' });
   let tick = 0;
   function startClock() {
     plan.startedAt = Date.now();
     clearInterval(tick);
-    tick = setInterval(() => setPhase(plan.phase), 1000);
+    tick = setInterval(() => { setPhase(plan.phase); updateLive(); }, 1000);
   }
   function stopClock() { clearInterval(tick); tick = 0; }
 
@@ -753,6 +827,7 @@
     plan.running = true; plan.error = ''; plan.phase = T.planThinking; plan.ctl = new AbortController();
     plan.variants = []; plan.evals = []; plan.feedback = {};
     plan.basedOn = current ? t.id : null;
+    plan.live = { brief: liveBrief(f, current), writing: null };
     loadPlaces();
     startClock();
     render();
@@ -765,7 +840,9 @@
         render();
       }
       const n = Math.min(3, plan.variants.length + 1);
+      plan.live.writing = r.writing;
       setPhase(r.writing && r.writing.names.length ? T.planWritingStops(n, r.writing.names) : T.planWriting(n));
+      updateLive();
     };
     try {
       const { text } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false, onText });
@@ -773,10 +850,12 @@
       if (!variants.length) throw { code: 'invalid_json' };
       await loadPlaces();
       plan.variants = variants;
+      plan.live.writing = null;
       reevaluate();
       savePlan();
     } catch (e) {
       plan.error = sampleMessage(e);
+      if (plan.live) plan.live.writing = null;
       if (!plan.variants.length) Object.assign(plan, previous);
       else { await loadPlaces(); reevaluate(); savePlan(); }
     } finally {

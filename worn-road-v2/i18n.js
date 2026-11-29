@@ -92,6 +92,16 @@
     refining: 'Claude überarbeitet die Variante …', issuesTitle: 'Rechenlogik meldet', noIssues: 'Keine Probleme gefunden.',
     appliedNew: 'Als neue Reise angelegt.', appliedCurrent: 'Route übernommen. Buchungen und Notizen bestehender Orte bleiben.',
     aiCoords: 'Koordinaten von Claude, bitte prüfen', backToTrip: 'Zurück zur Reise', transport: 'Unterwegs', risks: 'Achtung',
+    liveLog: 'Protokoll der letzten Planung', liveSentTitle: 'Anfrage an Claude',
+    liveRequest: (d, start, who, n, style, pace) => `${d} Tage${start ? ' ab ' + start : ''}, ${n} ${who}, ${style}, Tempo ${pace.toLowerCase()}`,
+    liveBudget: (t, c, pd) => `Budget: Ziel ${t}${c ? ', Obergrenze ' + c : ''}${pd ? ' → ≈ ' + pd + ' pro Person und Tag vor Ort' : ''}`,
+    liveCurrent: n => `Grundlage: deine aktuelle Route mit ${n} Orten`,
+    liveModel: th => th ? 'Modell: das gründlichste (langsamer)' : 'Modell: das schnelle Alltagsmodell',
+    liveThinking: 'Claude überlegt. Dieses Nachdenken zeigt die Plattform nicht an, die Orte erscheinen, sobald Claude schreibt.',
+    liveNext: 'Claude setzt die nächste Variante auf …', liveNoCoords: 'Koordinaten fehlen noch',
+    liveSoFar: r => `Bisher gerechnet: ${r} für Aufenthalte und Transfers`,
+    liveChecked: (n, days, cost, fit, pace, issues) => `${n} Orte · ${days} · ${cost} (${fit}) · ${pace}` + (issues ? ` · ${issues} ${issues === 1 ? 'Hinweis' : 'Hinweise'}` : ' · keine Probleme'),
+    liveElapsed: s => `${s} s`,
     mapEmpty: 'Die Karte zeigt deine Route, sobald zwei Orte drin sind.'
   };
   const en = {
@@ -180,6 +190,16 @@
     refining: 'Claude is reworking the variant …', issuesTitle: 'The calculation reports', noIssues: 'No problems found.',
     appliedNew: 'Created as a new trip.', appliedCurrent: 'Route applied. Bookings and notes of existing places are kept.',
     aiCoords: 'Coordinates from Claude, please check', backToTrip: 'Back to trip', transport: 'Getting around', risks: 'Watch out',
+    liveLog: 'Log of the last planning run', liveSentTitle: 'Request to Claude',
+    liveRequest: (d, start, who, n, style, pace) => `${d} days${start ? ' from ' + start : ''}, ${n} ${who}, ${style}, ${pace.toLowerCase()} pace`,
+    liveBudget: (t, c, pd) => `Budget: target ${t}${c ? ', cap ' + c : ''}${pd ? ' → ≈ ' + pd + ' per person per day on the ground' : ''}`,
+    liveCurrent: n => `Starting point: your current route with ${n} places`,
+    liveModel: th => th ? 'Model: the most thorough one (slower)' : 'Model: the fast everyday model',
+    liveThinking: 'Claude is thinking. The platform does not show this part; places appear as soon as Claude writes.',
+    liveNext: 'Claude is starting the next variant …', liveNoCoords: 'coordinates still missing',
+    liveSoFar: r => `Calculated so far: ${r} for stays and transfers`,
+    liveChecked: (n, days, cost, fit, pace, issues) => `${n} places · ${days} · ${cost} (${fit}) · ${pace}` + (issues ? ` · ${issues} ${issues === 1 ? 'note' : 'notes'}` : ' · no problems'),
+    liveElapsed: s => `${s} s`,
     mapEmpty: 'The map shows your route once it has two places.'
   };
   g.WornI18n = { de, en };

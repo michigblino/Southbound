@@ -207,6 +207,18 @@ textarea { background: var(--surface); border: 1px solid var(--line); border-rad
 .refine { display: flex; gap: 8px; margin-top: 8px; }
 .refine input { flex: 1; min-width: 0; }
 
+.live, .live-log { border-top: 1px dashed var(--line); padding-top: 12px; }
+.live { display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+.live ul, .live ol { margin: 4px 0 0; padding-left: 18px; }
+.live-step p { margin: 4px 0 0; }
+.live-step.now { border-left: 3px solid var(--accent); padding-left: 10px; }
+.live-step.done .label { color: var(--good); }
+.live-stops { list-style: none; padding-left: 0 !important; }
+.live-stops li { padding: 1px 0; }
+.live-stops .leg-row { color: var(--muted); padding-left: 12px; font-size: 13px; }
+@media (prefers-reduced-motion: no-preference) { .live-stops li:last-child { animation: livein .25s ease-out; } }
+@keyframes livein { from { opacity: .3; } to { opacity: 1; } }
+
 @media (max-width: 900px) {
   .summary, .grid, .empty { grid-template-columns: minmax(0, 1fr); }
   .side { position: static; }
