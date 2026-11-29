@@ -628,7 +628,7 @@
       </div>
       <div class="chips">${seg('pace', ['relaxed', 'balanced', 'intense'], T.paces)}${seg('offbeat', ['low', 'medium', 'high'], T.offbeats)}</div>
       <div class="field"><span>${esc(T.pf.interests)}</span><div class="chips">${P.INTERESTS.map(i => `<button type="button" class="chip" data-action="pf-interest" data-v="${i}" aria-pressed="${f.interests.includes(i)}">${esc(T.interestNames[i])}</button>`).join('')}</div></div>
-      <div class="chips"><label class="check"><input id="pf-nightBus" type="checkbox" data-pf="nightBus" ${f.nightBus ? 'checked' : ''}>${esc(T.pf.nightBus)}</label><label class="check"><input id="pf-flights" type="checkbox" data-pf="flights" ${f.flights ? 'checked' : ''}>${esc(T.pf.flights)}</label></div>
+      <div class="chips"><label class="check"><input id="pf-nightBus" type="checkbox" data-pf="nightBus" ${f.nightBus ? 'checked' : ''}>${esc(T.pf.nightBus)}</label><label class="check"><input id="pf-flights" type="checkbox" data-pf="flights" ${f.flights ? 'checked' : ''}>${esc(T.pf.flights)}</label><label class="check"><input id="pf-thorough" type="checkbox" data-pf="thorough" ${f.thorough ? 'checked' : ''}>${esc(T.pf.thorough)}</label></div>
       <div class="plan-grid">${field('target', 'number', 'min="0" step="100"')}${field('cap', 'number', 'min="0" step="100"')}${field('outbound', 'number', 'min="0" step="10"')}${field('returnTrip', 'number', 'min="0" step="10"')}${field('reserve', 'number', 'min="0" step="50"')}
         <div class="field"><span>&nbsp;</span><span class="small muted" id="pf-perday">${perDay !== null ? esc(T.pf.perDay(perDay)) : ''}</span></div></div>
       <div class="plan-grid">${field('must', 'text', `maxlength="400" placeholder="${esc(T.pf.mustPh)}"`)}${field('avoid', 'text', `maxlength="400" placeholder="${esc(T.pf.avoidPh)}"`)}${field('fixed', 'text', `maxlength="400" placeholder="${esc(T.pf.fixedPh)}"`)}</div>
@@ -636,10 +636,11 @@
       <div class="actions">${plan.running ? `<button class="btn" type="button" data-action="plan-stop">${esc(T.stop)}</button>` : `<button class="btn primary" type="button" data-action="plan-go" ${plan.sample ? '' : 'disabled'}>${esc(plan.variants.length ? T.planAgain : T.planGo)}</button>`}
       ${t ? `<button class="btn ghost" type="button" data-action="view-trip">${esc(T.backToTrip)}</button>` : ''}</div>
       ${plan.checked && !plan.sample ? `<p class="note">${esc(T.planUnavailable)}</p>` : ''}
-      <p class="small" id="plan-status" aria-live="polite">${plan.running ? esc(plan.phase) : ''}</p>
+      <p class="small" id="plan-status" aria-live="polite">${plan.running && plan.refining < 0 ? esc(plan.phase) : ''}</p>
       ${plan.error ? `<p class="note bad">${esc(plan.error)}</p>` : ''}
     </form>`;
-    const results = plan.variants.length ? `<p class="small muted">${esc(T.aiNote)}</p><div class="variants">${plan.variants.map((v, i) => variantView(v, plan.evals[i], i, disabled)).join('')}</div>` : '';
+    const waiting = plan.running && plan.refining < 0 ? Array.from({ length: Math.max(0, 3 - plan.variants.length) }, (_, k) => `<article class="panel variant pending"><div class="v-head"><span class="v-letter">${'ABC'[plan.variants.length + k]}</span><h3 class="muted">…</h3></div></article>`).join('') : '';
+    const results = plan.variants.length || waiting ? `<p class="small muted">${esc(T.aiNote)}</p><div class="variants">${plan.variants.map((v, i) => variantView(v, plan.evals[i], i, disabled)).join('')}${waiting}</div>` : '';
     return `<div class="plan"><header class="plan-head"><div class="label">${esc(T.navPlan)}</div><h1>${esc(T.planTitle)}</h1><p class="muted">${esc(T.planIntro)}</p></header>${form}${results}</div>`;
   }
 
@@ -673,7 +674,7 @@
       ${plan.basedOn && trips[plan.basedOn] ? `<button class="btn" type="button" data-action="apply-current" data-i="${i}" ${disabled}>${esc(T.applyCurrent)}</button>` : ''}</div>
       <div class="refine"><label class="sr" for="fb-${i}">${esc(T.refine)}</label><input id="fb-${i}" type="text" maxlength="600" data-pf="feedback" data-i="${i}" value="${esc(fb)}" placeholder="${esc(T.refinePh)}">
       <button class="btn" type="button" data-action="refine" data-i="${i}" ${disabled || (plan.sample ? '' : 'disabled')}>${esc(T.refine)}</button></div>
-      ${refining ? `<p class="small" id="refine-status" aria-live="polite">${esc(T.refining)}</p>` : ''}
+      ${refining ? `<p class="small" id="refine-status" aria-live="polite">${esc(T.refining)}</p>${plan.running ? `<button class="btn" type="button" data-action="plan-stop">${esc(T.stop)}</button>` : ''}` : ''}
     </article>`;
   }
 
@@ -726,9 +727,20 @@
   }
   function setPhase(text) {
     plan.phase = text;
-    const el = document.getElementById('plan-status');
-    if (el) el.textContent = text;
+    const secs = plan.running && plan.startedAt ? Math.round((Date.now() - plan.startedAt) / 1000) : 0;
+    const label = text + (secs ? ' · ' + secs + ' s' : '');
+    for (const id of ['plan-status', 'refine-status']) { const el = document.getElementById(id); if (el) el.textContent = label; }
   }
+
+  // Fast by default: the everyday model with little thinking. "Thorough" uses the most capable model.
+  const sampleOpts = () => (plan.form && plan.form.thorough ? { modelTier: 'complex', effort: 'medium' } : { modelTier: 'default', effort: 'low' });
+  let tick = 0;
+  function startClock() {
+    plan.startedAt = Date.now();
+    clearInterval(tick);
+    tick = setInterval(() => setPhase(plan.phase), 1000);
+  }
+  function stopClock() { clearInterval(tick); tick = 0; }
 
   async function runPlan() {
     const f = plan.form;
@@ -737,26 +749,38 @@
     const t = active();
     const current = f.useCurrent && t ? t.stops.map(s => ({ name: s.place.name, cc: s.place.cc, nights: s.nights, fixedArrival: s.fixedArrival })) : null;
     const prompt = P.buildPlanPrompt(formForCalc(), { lang, today: new Date().toISOString().slice(0, 10), current });
+    const previous = { variants: plan.variants, evals: plan.evals, basedOn: plan.basedOn };
     plan.running = true; plan.error = ''; plan.phase = T.planThinking; plan.ctl = new AbortController();
+    plan.variants = []; plan.evals = []; plan.feedback = {};
+    plan.basedOn = current ? t.id : null;
     loadPlaces();
+    startClock();
     render();
+    // Show each variant as soon as its line is complete.
+    const onText = ({ text }) => {
+      const r = P.parseVariantLines(text);
+      if (r.variants.length > plan.variants.length) {
+        plan.variants = r.variants;
+        if (places) reevaluate();
+        render();
+      }
+      const n = Math.min(3, plan.variants.length + 1);
+      setPhase(r.writing && r.writing.names.length ? T.planWritingStops(n, r.writing.names) : T.planWriting(n));
+    };
     try {
-      const data = await plan.sample.json(prompt, {
-        modelTier: 'complex', signal: plan.ctl.signal, cache: false,
-        onText: ({ text }) => { const n = (text.match(/"title"\s*:/g) || []).length; if (n) setPhase(T.planWriting(Math.min(3, n))); }
-      });
-      const variants = P.cleanVariants(data);
+      const { text } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false, onText });
+      const variants = P.parseAnswer(text);
       if (!variants.length) throw { code: 'invalid_json' };
-      setPhase(T.planChecking);
       await loadPlaces();
       plan.variants = variants;
-      plan.basedOn = current ? t.id : null;
-      plan.feedback = {};
       reevaluate();
       savePlan();
     } catch (e) {
       plan.error = sampleMessage(e);
+      if (!plan.variants.length) Object.assign(plan, previous);
+      else { await loadPlaces(); reevaluate(); savePlan(); }
     } finally {
+      stopClock();
       plan.running = false; plan.ctl = null; plan.phase = '';
       render();
     }
@@ -767,10 +791,12 @@
     if (!v || !ev || !plan.sample || plan.running) return;
     const prompt = P.buildRefinePrompt(formForCalc(), v, ev.issues, plan.feedback[i] || '', { lang, today: new Date().toISOString().slice(0, 10) });
     plan.running = true; plan.refining = i; plan.error = ''; plan.ctl = new AbortController();
+    plan.phase = T.refining;
+    startClock();
     render();
     try {
-      const data = await plan.sample.json(prompt, { modelTier: 'complex', signal: plan.ctl.signal, cache: false });
-      const next = P.cleanVariants(data)[0];
+      const { text } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false });
+      const next = P.parseAnswer(text)[0];
       if (!next) throw { code: 'invalid_json' };
       await loadPlaces();
       plan.variants[i] = next;
@@ -780,7 +806,8 @@
     } catch (e) {
       plan.error = sampleMessage(e);
     } finally {
-      plan.running = false; plan.refining = -1; plan.ctl = null;
+      stopClock();
+      plan.running = false; plan.refining = -1; plan.ctl = null; plan.phase = '';
       render();
       const el = document.getElementById('variant-' + i);
       if (el) el.scrollIntoView({ block: 'start' });

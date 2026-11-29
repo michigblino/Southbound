@@ -24,7 +24,8 @@ test('prompt carries the wishes, the daily budget and the JSON format', () => {
   assert.match(p, /Peru und Bolivien/);
   assert.match(p, /Heute ist 2026-11-29/);
   assert.match(p, /etwa 38 EUR pro Person und Tag/); // (2000-1400)/16
-  assert.match(p, /"variants"/);
+  assert.match(p, /JSON Lines/);
+  assert.match(p, /Höchstens 15 Stopps/);
   assert.match(p, /Unterkunft: Hostel/);
 });
 
@@ -64,7 +65,7 @@ test('refine prompt includes the issues and the wish', () => {
   const p = P.buildRefinePrompt(form, variant, ['zu teuer'], 'mehr Natur', { lang: 'de', today: '2026-11-29' });
   assert.match(p, /zu teuer/);
   assert.match(p, /mehr Natur/);
-  assert.match(p, /"variant"/);
+  assert.match(p, /EINER Zeile/);
 });
 
 test('variantToTrip reuses existing stops so bookings survive', () => {
@@ -74,4 +75,30 @@ test('variantToTrip reuses existing stops so bookings survive', () => {
   assert.equal(c.bookedLodging, 200);
   assert.equal(c.nights, 5);
   assert.equal(c.note, 'mine');
+});
+
+test('JSON Lines: finished variants come out while the next one is still being written', () => {
+  const a = JSON.stringify({ title: 'A', stops: [{ name: 'Lima', country: 'PE', nights: 2 }] });
+  const partial = '{"title":"B","idea":"x","stops":[{"name":"Cusco","country":"PE"},{"name":"Pu';
+  const r = P.parseVariantLines(a + '\n' + partial);
+  assert.equal(r.variants.length, 1);
+  assert.equal(r.writing.title, 'B');
+  assert.deepEqual(r.writing.names, ['Cusco']);
+  const done = P.parseVariantLines(a + '\n' + a);
+  assert.equal(done.variants.length, 2);
+  assert.equal(done.writing, null);
+});
+
+test('parseAnswer accepts fenced lines and the older single-object shape', () => {
+  const a = JSON.stringify({ title: 'A', stops: [{ name: 'Lima', country: 'PE', nights: 2 }] });
+  assert.equal(P.parseAnswer('```json\n' + a + '\n```').length, 1);
+  assert.equal(P.parseAnswer('Hier: {"variants":[' + a + ',' + a + ']}').length, 2);
+  assert.equal(P.parseAnswer('{"variant":' + a + '}').length, 1);
+  assert.deepEqual(P.parseAnswer('nope'), []);
+});
+
+test('refine prompt asks for one line, not three', () => {
+  const p = P.buildRefinePrompt({ start: '2027-01-01', days: 10 }, { title: 'A', idea: '', stops: [{ name: 'Lima', country: 'PE', nights: 2 }] }, [], '', { lang: 'de' });
+  assert.doesNotMatch(p, /drei Zeilen/);
+  assert.match(p, /genau EINER Zeile/);
 });

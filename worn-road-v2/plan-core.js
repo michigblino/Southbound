@@ -94,13 +94,13 @@
     lines.push('');
     lines.push(L({ de: '## Antwortformat', en: '## Reply format' }));
     lines.push(L({
-      de: 'Antworte NUR mit JSON, ohne weiteren Text, in dieser Form (Texte auf Deutsch, kurz):',
-      en: 'Reply with ONLY JSON, no other text, in this shape (texts in English, short):'
+      de: 'Schreib jede Variante als EIN JSON-Objekt auf EINER eigenen Zeile (JSON Lines): drei Zeilen, sonst nichts, kein Array drumherum, kein Markdown. Halte die Texte sehr knapp (Deutsch). Beispielzeile:',
+      en: 'Write each variant as ONE JSON object on ONE line of its own (JSON Lines): three lines, nothing else, no surrounding array, no Markdown. Keep texts very short (English). Example line:'
     }));
-    lines.push('{"variants":[{"title":"…","idea":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","why":"' + L({ de: '2–3 Sätze, warum das passt', en: '2–3 sentences why it fits' }) + '","stops":[{"name":"Cusco","country":"PE","lat":-13.53,"lon":-71.97,"nights":4,"why":"' + L({ de: 'kurz', en: 'short' }) + '","offbeat":false,"climate":"' + L({ de: 'trocken, 5–19 °C', en: 'dry, 5–19 °C' }) + '","climateFit":4,"event":"","fixedDate":null}],"transport":"' + L({ de: 'kurz: wie man reist', en: 'short: how you get around' }) + '","risks":"' + L({ de: 'kurz: worauf achten', en: 'short: what to watch out for' }) + '"}]}');
+    lines.push('{"title":"…","idea":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","why":"' + L({ de: 'ein bis zwei Sätze', en: 'one or two sentences' }) + '","transport":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","risks":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","stops":[{"name":"Cusco","country":"PE","lat":-13.53,"lon":-71.97,"nights":4,"offbeat":false,"climate":"' + L({ de: 'trocken, 5–19 °C', en: 'dry, 5–19 °C' }) + '","climateFit":4,"event":"","fixedDate":null}]}');
     lines.push(L({
-      de: 'Regeln: "country" ist der ISO-3166-Ländercode mit zwei Buchstaben. "name" ist der gängige Ortsname (für Nationalparks oder Regionen der nächste Ort, in dem man übernachtet). "lat"/"lon" in Dezimalgrad. "nights" ganze Zahl. "offbeat" true für Orte abseits der Touristenpfade. "climateFit" 1 (schlecht) bis 5 (ideal) für die Reisezeit. "event" leer oder Name und Datum. "fixedDate" nur bei festen Terminen als JJJJ-MM-TT. Höchstens 25 Stopps pro Variante, in Reisereihenfolge.',
-      en: 'Rules: "country" is the two-letter ISO 3166 code. "name" is the common place name (for national parks or regions, the nearest place you sleep in). "lat"/"lon" in decimal degrees. "nights" a whole number. "offbeat" true for places off the tourist trail. "climateFit" 1 (poor) to 5 (ideal) for the travel dates. "event" empty or name and date. "fixedDate" only for fixed dates, as YYYY-MM-DD. At most 25 stops per variant, in travel order.'
+      de: 'Regeln: "title", "idea", "why", "transport", "risks" zuerst, dann "stops". "country" ist der ISO-3166-Ländercode mit zwei Buchstaben. "name" ist der gängige Ortsname (für Nationalparks oder Regionen der nächste Ort, in dem man übernachtet). "lat"/"lon" in Dezimalgrad mit zwei Nachkommastellen. "nights" ganze Zahl. "offbeat" true für Orte abseits der Touristenpfade. "climate" höchstens vier Wörter. "climateFit" 1 (schlecht) bis 5 (ideal) für die Reisezeit. "event" leer oder Name und Datum. "fixedDate" nur bei festen Terminen als JJJJ-MM-TT. Höchstens 15 Stopps pro Variante, in Reisereihenfolge.',
+      en: 'Rules: "title", "idea", "why", "transport", "risks" first, then "stops". "country" is the two-letter ISO 3166 code. "name" is the common place name (for national parks or regions, the nearest place you sleep in). "lat"/"lon" in decimal degrees with two decimals. "nights" a whole number. "offbeat" true for places off the tourist trail. "climate" at most four words. "climateFit" 1 (poor) to 5 (ideal) for the travel dates. "event" empty or name and date. "fixedDate" only for fixed dates, as YYYY-MM-DD. At most 15 stops per variant, in travel order.'
     }));
     return lines.join('\n');
   }
@@ -109,7 +109,7 @@
   function buildRefinePrompt(form, variant, issues, feedback, opts) {
     const o = opts || {};
     const lang = o.lang === 'en' ? 'en' : 'de';
-    const base = buildPlanPrompt(form, { ...o, current: null });
+    const base = buildPlanPrompt(form, { ...o, current: null }).replace(/(Schreib jede Variante|Write each variant)[^\n]*\n/, '');
     const head = lang === 'de'
       ? '\n\n## Überarbeiten\nDu hattest diese Variante vorgeschlagen:\n'
       : '\n\n## Rework\nYou proposed this variant:\n';
@@ -117,8 +117,8 @@
     const check = (lang === 'de' ? 'Die Rechenlogik der App sagt dazu:\n' : 'The app’s calculation says:\n') + (issues.length ? issues.map(i => '- ' + i).join('\n') : (lang === 'de' ? '- keine Probleme gefunden' : '- no problems found'));
     const wish = feedback ? (lang === 'de' ? '\nWunsch der reisenden Person: ' : '\nThe traveler asks: ') + str(feedback, 600) : '';
     const fmt = lang === 'de'
-      ? '\nÜberarbeite NUR diese eine Variante, behebe die Punkte und erfülle den Wunsch. Antworte NUR mit JSON in der Form {"variant":{…}} mit denselben Feldern wie oben.'
-      : '\nRework ONLY this one variant, fix the points and meet the request. Reply with ONLY JSON shaped {"variant":{…}} with the same fields as above.';
+      ? '\nÜberarbeite NUR diese eine Variante, behebe die Punkte und erfülle den Wunsch. Antworte mit genau EINER Zeile: dem JSON-Objekt der Variante mit denselben Feldern wie oben.'
+      : '\nRework ONLY this one variant, fix the points and meet the request. Reply with exactly ONE line: the variant’s JSON object with the same fields as above.';
     return base + head + JSON.stringify(plain) + '\n' + check + wish + fmt;
   }
 
@@ -241,7 +241,43 @@
     return { trip, budget: b, days, requested, transferHours: Math.round(transferHours), hoursPerWeek: Math.round(hoursPerWeek), flights, climate, offbeatShare, fit, score, parts, penalty, issues, unresolved };
   }
 
-  const api = { PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, resolveStop, variantToTrip, evaluate };
+  /** Read JSON Lines as they stream: finished variants, plus the place names of the line still being written. */
+  function parseVariantLines(text) {
+    const variants = [];
+    let pending = '';
+    const raw = String(text || '').replace(/```[a-z]*\n?/gi, '');
+    const lines = raw.split('\n');
+    const tail = lines.pop();
+    for (const line of lines) {
+      const l = line.trim();
+      if (!l) continue;
+      try {
+        const v = cleanVariant(JSON.parse(l));
+        if (v) variants.push(v);
+      } catch (e) { pending = l; }
+    }
+    // The last piece may be a complete object without a trailing newline.
+    const t = (tail || '').trim();
+    if (t) {
+      try { const v = cleanVariant(JSON.parse(t)); if (v) variants.push(v); else pending = t; } catch (e) { pending = t; }
+    }
+    const names = [...pending.matchAll(/"name"\s*:\s*"([^"]{1,80})"/g)].map(m => m[1]);
+    const title = (pending.match(/"title"\s*:\s*"([^"]{1,80})"/) || [])[1] || '';
+    return { variants: variants.slice(0, 3), writing: pending ? { title, names } : null };
+  }
+  /** Whole answer: JSON Lines first, then the older single-object shapes. */
+  function parseAnswer(text) {
+    const { variants } = parseVariantLines(text);
+    if (variants.length) return variants;
+    const s = String(text || '');
+    const a = s.indexOf('{'), b = s.lastIndexOf('}');
+    if (a >= 0 && b > a) {
+      try { const obj = JSON.parse(s.slice(a, b + 1)); const list = cleanVariants(obj); return list.length ? list : [cleanVariant(obj)].filter(Boolean); } catch (e) { /* not one object */ }
+    }
+    return [];
+  }
+
+  const api = { PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
   g.WornPlan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
