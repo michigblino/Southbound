@@ -989,7 +989,11 @@
   }
 
   // Fast by default: the everyday model with little thinking. "Thorough" uses the most capable model.
-  const sampleOpts = () => (plan.form && plan.form.thorough ? { modelTier: 'complex', effort: 'medium' } : { modelTier: 'default', effort: 'low' });
+  // "Thorough" uses the most capable model only for the route idea (the short overview).
+  // Places, prices and connections are always worked out by the fast model; the app checks those anyway.
+  const fastOpts = () => ({ modelTier: 'default', effort: 'low' });
+  const ideaOpts = () => (plan.form && plan.form.thorough ? { modelTier: 'complex', effort: 'medium' } : fastOpts());
+  const sampleOpts = fastOpts;
   let tick = 0;
   function startClock() {
     keepAwake(true);
@@ -1042,7 +1046,7 @@
       updateLive();
     };
     try {
-      const { text, truncated } = await plan.sample(prompt, { ...sampleOpts(), signal, cache: false, onText });
+      const { text, truncated } = await plan.sample(prompt, { ...ideaOpts(), signal, cache: false, onText });
       const { variants } = await readOrRepair(text, truncated, signal);
       plan.variants = variants.slice(0, 3).map(v => ({ ...v, stops: [] }));
       plan.live.writing = null;
