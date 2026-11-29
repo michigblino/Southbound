@@ -33,7 +33,7 @@
 
   const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const int = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null; };
-  const coord = (v, lim) => { const n = Number(v); return Number.isFinite(n) && Math.abs(n) <= lim ? n : null; };
+  const coord = (v, lim) => { if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null; const n = Number(v); return Number.isFinite(n) && Math.abs(n) <= lim ? n : null; };
   const money = v => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Number(v));
 
   /** Daily amount left for stays and transfers once fixed costs are set aside. */
@@ -283,6 +283,27 @@
     return { map, volunteerStops: vol.length, volunteerSavings: b.volunteerSavings, aiLegs: sch.items.filter(it => it.leg && it.leg.source === 'ai').length, trip, budget: b, days, requested, transferHours: Math.round(transferHours), hoursPerWeek: Math.round(hoursPerWeek), flights, climate, offbeatShare, fit, score, parts, penalty, issues, unresolved };
   }
 
+  /** JSON.parse that forgives what language models typically get wrong: comments, trailing commas, NaN, smart quotes around keys. */
+  function parseLoose(raw) {
+    try { return JSON.parse(raw); } catch (e) { /* try a repaired copy */ }
+    let out = '', inStr = false, esc = false;
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw[i], nx = raw[i + 1];
+      if (inStr) {
+        out += ch;
+        if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') { inStr = true; out += ch; continue; }
+      if (ch === '/' && nx === '/') { while (i < raw.length && raw[i] !== '\n') i++; continue; }
+      if (ch === '/' && nx === '*') { i += 2; while (i < raw.length && !(raw[i] === '*' && raw[i + 1] === '/')) i++; i++; continue; }
+      if (ch === '“' || ch === '”' || ch === '„') { out += '"'; continue; }
+      out += ch;
+    }
+    out = out.replace(/,\s*([}\]])/g, '$1').replace(/:\s*(NaN|undefined|-?Infinity)\b/g, ': null');
+    try { return JSON.parse(out); } catch (e) { return undefined; }
+  }
+
   /** Find every complete top-level JSON value in a text, whatever the line breaks, plus the unfinished one at the end. */
   function scanJson(text) {
     const src = String(text || '');
@@ -300,7 +321,7 @@
       if (ch === '{' || ch === '[') { if (depth === 0) start = i; depth++; }
       else if ((ch === '}' || ch === ']') && depth > 0) {
         depth--;
-        if (depth === 0) { try { values.push(JSON.parse(src.slice(start, i + 1))); } catch (e) { /* not JSON, e.g. [1] in prose */ } start = -1; }
+        if (depth === 0) { const v = parseLoose(src.slice(start, i + 1)); if (v !== undefined) values.push(v); start = -1; }
       }
     }
     return { values, tail: depth > 0 && start >= 0 ? src.slice(start) : '' };
@@ -419,6 +440,20 @@
     return { index: list.indexOf(best), gap: gap.map(Math.round), perSpot: perSpot.map(Math.round), spots, saving, closes: saving[1] >= gap[0], stay, weeks: Math.round(spots * stay / 7), against: target !== null ? 'target' : 'cap', usedAlready: best.volunteerStops };
   }
 
+  /** Ask a fast model to turn an answer that could not be read into the expected JSON Lines. */
+  function buildRepairPrompt(raw, opts) {
+    const D = !(opts && opts.lang === 'en');
+    return [
+      D ? 'Der folgende Text ist eine Antwort mit Reiserouten, aber nicht im verlangten Format. Wandle ihn um. Erfinde nichts dazu und lass nichts Wichtiges weg.' : 'The text below is an answer with travel routes, but not in the required format. Convert it. Do not invent anything and do not drop anything important.',
+      D ? 'Schreib jede Route als EIN JSON-Objekt auf EINER Zeile (JSON Lines), sonst nichts, kein Markdown. Felder:' : 'Write each route as ONE JSON object on ONE line (JSON Lines), nothing else, no Markdown. Fields:',
+      '{"title":"…","idea":"…","why":"…","transport":"…","risks":"…","stops":[{"name":"…","country":"PE","lat":-13.53,"lon":-71.97,"nights":4,"offbeat":false,"climate":"…","climateFit":4,"event":"","fixedDate":null,"transfer":{"mode":"bus","how":"…","h":7,"eur":[15,25]},"cost":{"bed":[12,20],"food":[10,16],"local":[5,10],"extras":[["…",0]]},"volunteer":null}]}',
+      D ? 'Fehlt eine Angabe im Text, lass das Feld weg oder setz null.' : 'If a value is missing in the text, leave the field out or use null.',
+      '',
+      '---',
+      String(raw || '').slice(0, 60000)
+    ].join('\n');
+  }
+
   /** How many stops make sense: from length, pace and volunteering. Long trips mean slower travel, so more nights per place. */
   function stopPlan(form) {
     const days = int(form.days, 1, 730) || 30;
@@ -436,7 +471,7 @@
     return { min, max, variants, avgNights: Math.round(avg * 10) / 10 };
   }
 
-  const api = { scanJson, collectVariants, stopPlan, volunteerAdvice, PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, cleanCost, cleanTransfer, buildCostPrompt, parseCostAnswer, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
+  const api = { parseLoose, buildRepairPrompt, scanJson, collectVariants, stopPlan, volunteerAdvice, PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, cleanCost, cleanTransfer, buildCostPrompt, parseCostAnswer, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
   g.WornPlan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

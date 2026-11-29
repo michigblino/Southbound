@@ -187,3 +187,19 @@ test('volunteering advice never takes more than half the trip', () => {
   assert.ok(a.spots * a.stay <= 27);
   assert.equal(P.volunteerAdvice([P.evaluate(v, { ...f, days: 10 }, places, { countries, lang: 'de' })], { ...f, days: 10 }), null);
 });
+
+test('loose JSON: comments, trailing commas, NaN and smart quotes are repaired', () => {
+  const raw = '{\n  // Variante A\n  "title": "A", /* kurz */\n  "stops": [ {"name":"Lima","country":"PE","nights":2,"lat":NaN,}, ],\n}';
+  const r = P.parseAnswer(raw);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].stops[0].lat, null);
+  assert.equal(P.parseLoose('{\u201ctitle\u201d: "x"}').title, 'x');
+  assert.equal(P.parseLoose('not json'), undefined);
+  assert.match(P.buildRepairPrompt('Route: Lima, Cusco', { lang: 'de' }), /Route: Lima, Cusco/);
+});
+
+test('missing coordinates stay missing instead of becoming 0/0', () => {
+  const v = P.cleanVariant({ title: 'x', stops: [{ name: 'Nowhere', country: 'BO', lat: null, lon: null, nights: 2 }] });
+  assert.equal(v.stops[0].lat, null);
+  assert.equal(P.resolveStop(v.stops[0], places), null);
+});

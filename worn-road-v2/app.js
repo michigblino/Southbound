@@ -764,6 +764,12 @@
     if (a === 'apply-current') { applyVariant(Number(el.dataset.i), 'current'); return true; }
     if (a === 'refine') { runRefine(Number(el.dataset.i)); return true; }
     if (a === 'cost-check') { runCostCheck(); return true; }
+    if (a === 'copy-raw') {
+      const text = plan.lastRaw || '';
+      const fallback = () => { const pre = document.getElementById('raw-answer'); if (pre) { const r = document.createRange(); r.selectNodeContents(pre); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); } toast(T.copyFallback); };
+      try { navigator.clipboard.writeText(text).then(() => toast(T.copied), fallback); } catch (e) { fallback(); }
+      return true;
+    }
     if (a === 'adv-replan') { plan.form.volunteer = Number(el.dataset.spots) > 1 ? 'focus' : 'fit'; runPlan(); return true; }
     if (a === 'adv-refine') {
       const i = Number(el.dataset.i), n = Number(el.dataset.spots);
@@ -781,7 +787,8 @@
     if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(c)) return T.planNoAccess;
     if (c === 'rate_limited') return T.planRateLimited;
     if (c === 'truncated') return T.planTooLong;
-    if (c === 'invalid_json' || c === 'empty_completion') return T.planBadAnswer;
+    if (c === 'empty_completion') return T.planEmpty;
+    if (c === 'invalid_json') return T.planBadAnswer;
     if (c === 'refused') return T.planRefused;
     if (c === 'session_expired') return T.planSession;
     return T.planFailed;
@@ -863,7 +870,7 @@
       }
       if (secs !== null) parts.push(`<p class="small muted">${esc(T.liveElapsed(secs))}</p>`);
     }
-    if (plan.lastRaw && !plan.running) parts.push(`<details><summary class="small">${esc(T.liveRaw)}</summary><pre class="raw">${esc(plan.lastRaw)}</pre></details>`);
+    if (plan.lastRaw && !plan.running) parts.push(`<details><summary class="small">${esc(T.liveRaw)}</summary><button class="btn small" type="button" data-action="copy-raw" style="margin:6px 0">${esc(T.copyRaw)}</button><pre class="raw" id="raw-answer">${esc(plan.lastRaw)}</pre></details>`);
     return parts.join('');
   }
   let liveFrame = 0;
@@ -886,6 +893,22 @@
     tick = setInterval(() => { setPhase(plan.phase); updateLive(); }, 1000);
   }
   function stopClock() { clearInterval(tick); tick = 0; keepAwake(false); }
+
+  // Read Claude's answer; if nothing is readable, let the fast model bring it into the expected format once.
+  async function readOrRepair(text, truncated, signal) {
+    let variants = P.parseAnswer(text);
+    let repaired = false;
+    if (!variants.length && text && text.trim().length > 40) {
+      setPhase(T.planRepairing);
+      try {
+        const fixed = await plan.sample(P.buildRepairPrompt(text, { lang }), { modelTier: 'quick', signal, cache: false });
+        variants = P.parseAnswer(fixed.text);
+        repaired = variants.length > 0;
+      } catch (e) { if (e && e.code === 'cancelled') throw e; }
+    }
+    if (!variants.length) throw { code: truncated ? 'truncated' : 'invalid_json', text };
+    return { variants, repaired };
+  }
 
   async function runPlan() {
     const f = plan.form;
@@ -920,9 +943,9 @@
     };
     try {
       const { text, truncated } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false, onText });
-      const variants = P.parseAnswer(text);
-      if (!variants.length) throw { code: truncated ? 'truncated' : 'invalid_json', text };
+      const { variants, repaired } = await readOrRepair(text, truncated, plan.ctl.signal);
       if (truncated) plan.notice = T.planCut;
+      else if (repaired) plan.notice = T.planRepaired;
       plan.lastRaw = '';
       await loadPlaces();
       plan.variants = variants;
@@ -954,8 +977,7 @@
     render();
     try {
       const { text, truncated } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false });
-      const next = P.parseAnswer(text)[0];
-      if (!next) throw { code: truncated ? 'truncated' : 'invalid_json', text };
+      const next = (await readOrRepair(text, truncated, plan.ctl.signal)).variants[0];
       await loadPlaces();
       plan.variants[i] = next;
       plan.feedback[i] = '';
