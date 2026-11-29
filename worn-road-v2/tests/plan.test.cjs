@@ -250,3 +250,13 @@ test('continuation answers: stops only, also when cut off', () => {
   assert.deepEqual(P.parseStopsAnswer('{"stops":[{"name":"Puno","country":"PE","nights":2}]}').map(s => s.name), ['Puno']);
   assert.deepEqual(P.parseStopsAnswer('{"stops":[{"name":"Puno","country":"PE","nights":2},{"name":"La P').map(s => s.name), ['Puno']);
 });
+
+test('safety check prompt lists the route and the advice; answer is cleaned', () => {
+  const p = P.buildSafetyPrompt([{ name: 'Cúcuta', cc: 'CO', arrival: '2027-02-01', nights: 2 }], [{ cc: 'CO', name: 'Kolumbien', level: 'partial', updated: '2026-10-13', current: 'Norte de Santander meiden.' }], { lang: 'de' });
+  assert.match(p, /1\. Cúcuta \(CO\)/);
+  assert.match(p, /Teilreisewarnung \(2026-10-13\)/);
+  const r = P.parseSafetyAnswer('{"summary":"Grenznah.","stops":[{"name":"Cúcuta","risk":"high","advice":"Meiden."},{"name":"","risk":"x"}],"change":"Bucaramanga statt Cúcuta."}');
+  assert.equal(r.stops.length, 1);
+  assert.equal(r.stops[0].risk, 'high');
+  assert.match(r.change, /Bucaramanga/);
+});

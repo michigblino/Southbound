@@ -547,6 +547,30 @@
     return [];
   }
 
+  /** Ask Claude how the current official advice affects the places of a trip, and what to change. */
+  function buildSafetyPrompt(stops, hits, opts) {
+    const D = !(opts && opts.lang === 'en');
+    const W = SAFETY_WORDS[D ? 'de' : 'en'];
+    return [
+      D ? 'Prüfe eine Reiseroute gegen die aktuellen Reise- und Sicherheitshinweise des Auswärtigen Amts. Bewerte nur auf Grundlage dieser Hinweise und deines Wissens über die Lage der Orte. Übertreibe nicht und verharmlose nicht.' : 'Check a travel route against the current travel and safety advice of the German Federal Foreign Office. Judge only on the basis of this advice and your knowledge of where the places are. Neither exaggerate nor play down.',
+      (D ? 'Heute ist ' : 'Today is ') + ((opts && opts.today) || '') + '.',
+      D ? '## Route' : '## Route',
+      ...stops.map((s, i) => `${i + 1}. ${s.name} (${s.cc || '?'})${s.arrival ? ', ' + s.arrival : ''}, ${s.nights} ${D ? 'Nächte' : 'nights'}`),
+      D ? '## Hinweise des Auswärtigen Amts' : '## Advice of the German Federal Foreign Office',
+      ...hits.map(h => `- ${h.cc} ${h.name}: ${W[h.level]} (${h.updated}). ${str(h.current || '', 700)} ${str(h.security || '', 900)}`),
+      D ? '## Antwortformat' : '## Reply format',
+      D ? 'Antworte NUR mit einem JSON-Objekt: {"summary":"zwei Sätze zur Lage für diese Route","stops":[{"name":"Ort wie oben","risk":"high|medium|low|none","advice":"ein Satz"}],"change":"konkreter Vorschlag, wie man die Route anpasst, oder leer"}. Nimm in "stops" nur Orte auf, die von den Hinweisen betroffen sein könnten. "high" = liegt in einem Gebiet mit Reisewarnung oder dringender Abratung, "medium" = in der Nähe oder auf dem Weg dorthin, "low" = nur allgemeine Vorsicht. Texte auf Deutsch, knapp.' : 'Reply with ONLY one JSON object: {"summary":"two sentences on the situation for this route","stops":[{"name":"place as above","risk":"high|medium|low|none","advice":"one sentence"}],"change":"a concrete suggestion how to adjust the route, or empty"}. In "stops" include only places the advice might affect. "high" = in an area with a travel warning or urgent advice against travel, "medium" = nearby or on the way there, "low" = general caution only. Texts in English, short.'
+    ].join('\n');
+  }
+  function parseSafetyAnswer(text) {
+    const v = scanJson(text).values.find(x => x && typeof x === 'object' && !Array.isArray(x)) || {};
+    return {
+      summary: str(v.summary, 600),
+      stops: (Array.isArray(v.stops) ? v.stops : []).slice(0, 60).map(x => (x && typeof x === 'object' ? { name: str(x.name, 120), risk: ['high', 'medium', 'low', 'none'].includes(x.risk) ? x.risk : 'low', advice: str(x.advice, 300) } : null)).filter(x => x && x.name),
+      change: str(v.change, 800)
+    };
+  }
+
   /** How many stops make sense: from length, pace and volunteering. Long trips mean slower travel, so more nights per place. */
   function stopPlan(form) {
     const days = int(form.days, 1, 730) || 30;
@@ -564,7 +588,7 @@
     return { min, max, variants, avgNights: Math.round(avg * 10) / 10 };
   }
 
-  const api = { safetyPrompt, safetyFor, parseStopsAnswer, SAFETY_WORDS, parseLoose, buildRepairPrompt, scanJson, collectVariants, stopPlan, volunteerAdvice, PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, cleanCost, cleanTransfer, buildCostPrompt, parseCostAnswer, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
+  const api = { buildSafetyPrompt, parseSafetyAnswer, safetyPrompt, safetyFor, parseStopsAnswer, SAFETY_WORDS, parseLoose, buildRepairPrompt, scanJson, collectVariants, stopPlan, volunteerAdvice, PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, cleanCost, cleanTransfer, buildCostPrompt, parseCostAnswer, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
   g.WornPlan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

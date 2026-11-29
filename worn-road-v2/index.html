@@ -238,6 +238,9 @@ textarea { background: var(--surface); border: 1px solid var(--line); border-rad
 .v-course { line-height: 1.4; }
 .v-safety { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .v-body { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); display: flex; flex-direction: column; gap: 6px; }
+.v-map { margin-top: 10px; }
+.v-map .map { aspect-ratio: 16 / 7; max-height: 280px; }
+.v-progress { margin-top: 10px; border-top: 0; padding-top: 0; }
 .v-route { margin: 6px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .variants { grid-template-columns: minmax(0, 1fr); }
 .tag.safety { text-transform: none; letter-spacing: 0; text-decoration: none; }
@@ -247,6 +250,8 @@ textarea { background: var(--surface); border: 1px solid var(--line); border-rad
 .safety-item { border-left: 3px solid var(--line); padding: 4px 0 4px 10px; margin-bottom: 10px; }
 .safety-item.warning { border-color: var(--bad); }
 .safety-item.partial { border-color: var(--warn); }
+.safety-check { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.safety-check ul { padding-left: 18px; margin: 6px 0; }
 .safety-item summary { cursor: pointer; }
 .safety-item p { margin: 6px 0; }
 

@@ -297,7 +297,22 @@
       ${hits.length ? hits.map(item).join('') : `<p class="small" style="margin:0;color:var(--good)">${esc(T.safetyNone)}</p>`}
       ${calm.length ? `<p class="small muted" style="margin:10px 0 0">${esc(T.safetyCalm)}: ${calm.map(cc => `<a href="${esc(safetyData.countries[cc].url)}" target="_blank" rel="noopener">${esc(countryName(cc))}</a>`).join(', ')}</p>` : ''}
       ${unknown.length ? `<p class="small muted" style="margin:6px 0 0">${esc(T.safetyUnknown)}: ${unknown.map(cc => esc(countryName(cc))).join(', ')}</p>` : ''}
+      ${safetyCheckView(t, hits)}
       <p class="small muted" style="margin:10px 0 0">${esc(T.safetyDisclaimer)}</p></div>`;
+  }
+  function safetyCheckView(t, hits) {
+    const r = t.safetyCheck;
+    const busy = safetyCheck.running;
+    const button = `<div class="actions" style="margin-top:12px"><button class="btn" type="button" data-action="safety-check" ${busy ? 'disabled' : ''}>${esc(busy ? T.safetyChecking : T.safetyCheckGo)}</button>${busy ? `<button class="btn ghost" type="button" data-action="safety-stop">${esc(T.stop)}</button>` : ''}</div>
+      ${safetyCheck.error ? `<p class="small" style="color:var(--bad)">${esc(safetyCheck.error)}</p>` : ''}`;
+    if (!r) return button;
+    const flagged = (r.stops || []).filter(x => x.risk === 'high' || x.risk === 'medium');
+    return `<div class="safety-check"><div class="label">${esc(T.safetyCheckTitle(r.at, r.dataDate))}</div>
+      ${r.summary ? `<p class="small">${esc(r.summary)}</p>` : ''}
+      ${flagged.length ? `<ul class="small">${flagged.map(x => `<li><b>${esc(x.name)}</b> <span class="tag safety ${x.risk === 'high' ? 'warning' : 'partial'}">${esc(T.riskWord[x.risk])}</span> ${esc(x.advice || '')}</li>`).join('')}</ul>` : (hits.length ? `<p class="small" style="color:var(--good)">${esc(T.safetyNoStopAffected)}</p>` : '')}
+      ${r.change ? `<p class="small"><b>${esc(T.safetySuggestion)}:</b> ${esc(r.change)}</p>` : ''}
+      ${flagged.length ? `<div class="actions"><button class="btn primary" type="button" data-action="safety-replan">${esc(T.safetyReplan)}</button></div>` : ''}
+      </div>${button}`;
   }
 
   // ---------- editing ----------
@@ -556,15 +571,16 @@
     if (store.mode === 'local') { dirty.clear(); saveLocal(); saveState = T.saved; render(); return; }
     const ids = [...dirty];
     dirty.clear();
-    let failed = false;
+    let failed = false, readOnly = false;
     await Promise.all(ids.map(async id => {
       const t = trips[id];
       if (!t) return;
       // One write at a time per document.
       const prev = writing[id] || Promise.resolve();
-      writing[id] = prev.then(() => store.col.doc(id).set(clone(t))).catch(() => { failed = true; dirty.add(id); });
+      writing[id] = prev.then(() => store.col.doc(id).set(clone(t))).catch(e => { if (e && e.code === 'invalid_argument') readOnly = true; else { failed = true; dirty.add(id); } });
       await writing[id];
     }));
+    if (readOnly) { store.mode = 'local'; saveLocal(); toast(T.cloudReadOnly); }
     saveState = failed ? '' : T.saved;
     if (failed) toast(T.saveFailed);
     render();
@@ -613,7 +629,7 @@
 
   // ---------- route proposals (stage 2) ----------
   const P = window.WornPlan;
-  const plan = { open: {}, detailing: -1, detailWriting: null, mode: 'full', sample: null, checked: false, form: null, live: null, running: false, ctl: null, phase: '', error: '', variants: [], evals: [], basedOn: null, refining: -1, feedback: {} };
+  const plan = { jobs: {}, open: {}, detailing: -1, detailWriting: null, mode: 'full', sample: null, checked: false, form: null, live: null, running: false, ctl: null, phase: '', error: '', variants: [], evals: [], basedOn: null, refining: -1, feedback: {} };
   try {
     const saved = JSON.parse(ls.get('twr2-plan') || 'null');
     if (saved && saved.form && Array.isArray(saved.variants)) {
@@ -704,7 +720,7 @@
       ${plan.error ? `<p class="note bad">${esc(plan.error)}</p>` : ''}${plan.notice && !plan.running ? `<p class="note">${esc(plan.notice)}</p>` : ''}${plan.interrupted && !plan.running ? `<p class="note">${esc(T.planInterrupted(plan.interrupted.done, plan.interrupted.expected))}</p>` : ''}
       ${plan.live ? (plan.running ? `<div class="live" id="plan-live" aria-live="off">${liveHtml()}</div>` : `<details class="live-log"><summary>${esc(T.liveLog)}</summary><div class="live">${liveHtml()}</div></details>`) : ''}
     </form>`;
-    const waiting = plan.running && plan.refining < 0 ? Array.from({ length: Math.max(0, (plan.expected || 3) - plan.variants.length) }, (_, k) => `<article class="panel variant pending"><div class="v-head"><span class="v-letter">${'ABC'[plan.variants.length + k]}</span><h3 class="muted">…</h3></div></article>`).join('') : '';
+    const waiting = plan.running && plan.refining < 0 && !Object.keys(plan.jobs).length ? Array.from({ length: Math.max(0, (plan.expected || 3) - plan.variants.length) }, (_, k) => `<article class="panel variant pending"><div class="v-head"><span class="v-letter">${'ABC'[plan.variants.length + k]}</span><h3 class="muted">…</h3></div></article>`).join('') : '';
     const adv = !plan.running && plan.evals.length === plan.variants.length && plan.variants.length ? P.volunteerAdvice(plan.evals, formForCalc()) : null;
     const advice = adv ? `<div class="panel advice"><div class="label">${esc(T.advTitle)}</div>
       <p>${esc(T.advText(range(adv.gap), adv.spots, adv.weeks, range(adv.saving), adv.closes, adv.against, adv.usedAlready))}</p>
@@ -736,12 +752,14 @@
       <span class="v-stats">${head}</span>
       ${course ? `<span class="v-course small muted">${esc(course)}</span>` : ''}
     </button>
-    ${safetyTags(ccs) ? `<div class="v-safety">${safetyTags(ccs)}</div>` : ''}`;
+    ${safetyTags(ccs) ? `<div class="v-safety">${safetyTags(ccs)}</div>` : ''}
+    ${jobRunning(i) ? `<div class="live v-progress" id="job-live-${i}">${jobLiveHtml(i)}</div>` : ev ? `<div class="v-map">${mapView(ev.trip, ev.budget)}</div>` : ''}
+    ${plan.jobs[i] && plan.jobs[i].phase === 'error' ? `<p class="note bad">${esc(plan.jobs[i].error || T.planFailed)} <button class="btn small" type="button" data-action="detail" data-i="${i}" ${plan.running ? 'disabled' : ''}>${esc(T.retry)}</button></p>` : ''}`;
     if (!open) return `<article class="panel variant" id="variant-${i}">${summary}</article>`;
     let body;
     if (!detailed) {
-      body = plan.detailing === i
-        ? `<div class="live" id="detail-live-${i}">${detailLiveHtml()}</div><button class="btn" type="button" data-action="plan-stop">${esc(T.stop)}</button>`
+      body = jobRunning(i)
+        ? `<p class="small muted">${esc(T.detailThinking)}</p>`
         : `${v.why ? `<p class="small">${esc(v.why)}</p>` : ''}${v.climate ? `<p class="small"><b>${esc(T.climateLabel)}:</b> ${esc(v.climate)}</p>` : ''}${v.safetyNote ? `<p class="small"><b>${esc(T.safetyTitle)}:</b> ${esc(v.safetyNote)} <span class="muted">(${esc(T.claudeView)})</span></p>` : ''}${v.volunteerNote ? `<p class="small"><b>Volunteering:</b> ${esc(v.volunteerNote)}</p>` : ''}${v.risks ? `<p class="small"><b>${esc(T.risks)}:</b> ${esc(v.risks)}</p>` : ''}
           ${(v.route || []).length ? `<ol class="v-route">${v.route.map(r => `<li><b>${esc(r.region)}</b> <span class="muted">${esc(countryName(r.country))}${r.weeks ? ' · ' + esc(T.weeksN(r.weeks)) : ''}</span>${r.highlights.length ? `<br><span class="small muted">${esc(r.highlights.join(', '))}</span>` : ''}</li>`).join('')}</ol>` : ''}
           <div class="actions"><button class="btn primary" type="button" data-action="detail" data-i="${i}" ${plan.running || !plan.sample ? 'disabled' : ''}>${esc(T.detailGo)}</button>${plan.running ? `<span class="small muted">${esc(T.waitRunning)}</span>` : ''}</div>`;
@@ -767,14 +785,12 @@
     }).join('');
     const issues = ev.issues.length ? `<div class="label">${esc(T.issuesTitle)}</div><ul class="missing small">${ev.issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p class="small" style="color:var(--good)">${esc(T.noIssues)}</p>`;
     const refining = plan.refining === i;
-    const continuing = plan.detailing === i;
     const fb = plan.feedback[i] || '';
     const last = v.stops[v.stops.length - 1];
     return `<div class="v-stats">${stats}</div>
       ${ev.volunteerStops ? `<p class="small" style="margin:2px 0 0">${esc(T.volSummary(ev.volunteerStops, range(ev.volunteerSavings)))}</p>` : ''}
       ${unknownFixed ? `<p class="small muted" style="margin:2px 0 0">${esc(T.withoutFixed)}</p>` : ''}
-      ${v.incomplete ? `<div class="note">${esc(T.detailIncomplete(last ? last.name : ''))}<div class="actions" style="margin-top:6px">${continuing ? `<span class="small" id="detail-live-${i}">${esc(T.continuing)}</span><button class="btn" type="button" data-action="plan-stop">${esc(T.stop)}</button>` : `<button class="btn primary" type="button" data-action="continue" data-i="${i}" ${plan.running || !plan.sample ? 'disabled' : ''}>${esc(T.continueGo)}</button>`}</div></div>` : ''}
-      <div style="margin-top:10px">${mapView(ev.trip, b)}</div>
+      ${v.incomplete && !jobRunning(i) ? `<div class="note">${esc(T.detailIncomplete(last ? last.name : ''))}<div class="actions" style="margin-top:6px"><button class="btn primary" type="button" data-action="continue" data-i="${i}" ${plan.running || !plan.sample ? 'disabled' : ''}>${esc(T.continueGo)}</button></div></div>` : ''}
       <ol class="v-stops">${stops}</ol>
       ${v.why ? `<p class="small">${esc(v.why)}</p>` : ''}
       ${v.transport ? `<p class="small"><b>${esc(T.transport)}:</b> ${esc(v.transport)}</p>` : ''}
@@ -787,16 +803,20 @@
       ${refining ? `<p class="small" id="refine-status" aria-live="polite">${esc(T.refining)}</p>${plan.running ? `<button class="btn" type="button" data-action="plan-stop">${esc(T.stop)}</button>` : ''}` : ''}`;
   }
 
-  function detailLiveHtml() {
-    const w = plan.detailWriting;
-    const secs = plan.running && plan.startedAt ? Math.round((Date.now() - plan.startedAt) / 1000) : 0;
-    if (!w || !w.stops || !w.stops.length) return `<p class="small">${esc(T.detailThinking)} · ${secs} s</p>`;
+  const jobRunning = i => !!(plan.running && plan.jobs[i] && (plan.jobs[i].phase === 'detail' || plan.jobs[i].phase === 'continue'));
+  function jobLiveHtml(i) {
+    const job = plan.jobs[i];
+    if (!job) return '';
+    const secs = Math.round((Date.now() - job.startedAt) / 1000);
+    const head = job.phase === 'continue' ? T.jobContinue(job.rounds) : T.detailThinking;
+    const w = job.writing;
+    if (!w || !w.stops || !w.stops.length) return `<p class="small">${esc(head)} · ${secs} s</p>`;
     const st = liveStops(w.stops);
-    return `<ol class="live-stops">${st.rows}</ol><p class="small">${esc(T.liveSoFar(range([st.lo, st.hi])))} · ${secs} s</p>`;
+    return `<p class="small">${esc(head)} · ${secs} s</p><ol class="live-stops">${st.rows}</ol>`;
   }
 
   function perDayText(n) { return n === null ? '' : T.pf.perDay(n) + (n < 25 && plan.form && plan.form.volunteer === 'no' ? ' · ' + T.pf.tight : ''); }
-  function stopHint() { const sp = P.stopPlan(formForCalc()); return T.pf.stopHint(sp.min, sp.max, sp.variants, sp.avgNights); }
+  function stopHint() { const sp = P.stopPlan(formForCalc()); return T.pf.stopHint(sp.min, sp.max, 3, sp.avgNights); }
   function planInput(el) {
     const k = el.dataset.pf;
     if (k === 'feedback') { plan.feedback[Number(el.dataset.i)] = el.value; return; }
@@ -834,11 +854,12 @@
     if (a === 'apply-current') { applyVariant(Number(el.dataset.i), 'current'); return true; }
     if (a === 'refine') { runRefine(Number(el.dataset.i)); return true; }
     if (a === 'cost-check') { runCostCheck(); return true; }
+    if (a === 'safety-check') { runSafetyCheck(); return true; }
+    if (a === 'safety-stop') { if (safetyCheck.ctl) safetyCheck.ctl.abort(); return true; }
+    if (a === 'safety-replan') { safetyReplan(); return true; }
     if (a === 'toggle-variant') {
       const i = Number(el.dataset.i), v = plan.variants[i];
       plan.open[i] = !plan.open[i];
-      // Opening an overview variant works it out right away, unless something else is running.
-      if (plan.open[i] && v && !(v.stops && v.stops.length) && !plan.running && plan.sample) { runDetail(i); return true; }
       render();
       return true;
     }
@@ -937,6 +958,8 @@
     const parts = [`<div class="live-step done"><div class="label">${esc(T.liveSentTitle)}</div><ul>${L.brief.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`];
     plan.variants.forEach((v, i) => {
       const ev = plan.evals[i];
+      const job = plan.jobs[i];
+      if (job && jobRunning(i)) { parts.push(`<div class="live-step now"><div class="label">✎ ${esc(T.variantLabel)} ${'ABC'[i]} · ${esc(v.title)}</div><p>${esc(job.phase === 'continue' ? T.jobContinue(job.rounds) : T.detailThinking)}${job.writing && job.writing.stops && job.writing.stops.length ? ' ' + esc(job.writing.stops.slice(-6).map(x => x.name).join(' → ')) + ' …' : ''}</p></div>`); return; }
       const sum = ev ? T.liveChecked(v.stops.length, ev.days !== null ? T.daysOf(ev.days, ev.requested) : '', range(ev.budget.total), T.fit[ev.fit], T.perWeek(ev.hoursPerWeek), ev.issues.length)
         : !(v.stops && v.stops.length) ? T.liveOverview((v.route || []).length, (v.route || []).reduce((n, r) => n + (r.weeks || 0), 0), v.estimate ? range(v.estimate) : '') : T.planChecking;
       parts.push(`<div class="live-step done"><div class="label">✓ ${esc(T.variantLabel)} ${'ABC'[i]} · ${esc(v.title)}</div><p>${esc(sum)}</p></div>`);
@@ -961,8 +984,7 @@
       liveFrame = 0;
       const el = document.getElementById('plan-live');
       if (el) el.innerHTML = liveHtml();
-      const d = plan.detailing >= 0 && !(plan.variants[plan.detailing] || {}).incomplete ? document.getElementById('detail-live-' + plan.detailing) : null;
-      if (d) d.innerHTML = detailLiveHtml();
+      for (const i of Object.keys(plan.jobs)) { const d = document.getElementById('job-live-' + i); if (d && jobRunning(Number(i))) d.innerHTML = jobLiveHtml(Number(i)); }
     });
   }
 
@@ -1000,58 +1022,108 @@
     const t = active();
     const current = f.useCurrent && t ? t.stops.map(s => ({ name: s.place.name, cc: s.place.cc, nights: s.nights, fixedArrival: s.fixedArrival })) : null;
     await loadSafety();
-    const sp = P.stopPlan(formForCalc());
-    // Long trips: first a short overview of three variants; places are worked out per variant on demand.
-    const mode = sp.max * 3 > 75 ? 'overview' : 'full';
-    const prompt = P.buildPlanPrompt(formForCalc(), { lang, today: new Date().toISOString().slice(0, 10), current, mode, safety: safetyLines() });
-    const previous = { variants: plan.variants, evals: plan.evals, basedOn: plan.basedOn, mode: plan.mode };
-    plan.mode = mode; plan.open = {};
-    plan.running = true; plan.error = ''; plan.notice = ''; plan.lastRaw = ''; plan.interrupted = null; plan.phase = T.planThinking; plan.ctl = new AbortController();
-    plan.expected = mode === 'overview' ? 3 : sp.variants;
-    ls.set('twr2-plan-running', String(plan.expected));
-    plan.variants = []; plan.evals = []; plan.feedback = {};
+    // Step 1: a short overview of three variants (small answer, never cut off).
+    // Step 2: every variant is worked out into places in its own request, continued until complete.
+    const prompt = P.buildPlanPrompt(formForCalc(), { lang, today: new Date().toISOString().slice(0, 10), current, mode: 'overview', safety: safetyLines() });
+    const previous = { variants: plan.variants, evals: plan.evals, basedOn: plan.basedOn, mode: plan.mode, jobs: plan.jobs };
+    Object.assign(plan, { mode: 'auto', open: {}, jobs: {}, running: true, error: '', notice: '', lastRaw: '', interrupted: null, phase: T.planThinking, ctl: new AbortController(), expected: 3, variants: [], evals: [], feedback: {} });
+    ls.set('twr2-plan-running', '3');
     plan.basedOn = current ? t.id : null;
     plan.live = { brief: liveBrief(f, current), writing: null };
     loadPlaces();
     startClock();
     render();
-    // Show each variant as soon as its line is complete.
+    const signal = plan.ctl.signal;
     const onText = ({ text }) => {
       const r = P.parseVariantLines(text);
-      if (r.variants.length > plan.variants.length) {
-        plan.variants = r.variants;
-        savePlan(true);
-        if (places) reevaluate();
-        render();
-      }
-      const total = plan.expected || 3, n = Math.min(total, plan.variants.length + 1);
+      if (r.variants.length > plan.variants.length) { plan.variants = r.variants; savePlan(true); render(); }
       plan.live.writing = r.writing;
-      setPhase(r.writing && r.writing.names.length ? T.planWritingStops(n, r.writing.names, total) : T.planWriting(n, total));
+      setPhase(T.planOverview(Math.min(3, plan.variants.length + 1)));
       updateLive();
     };
     try {
-      const { text, truncated } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false, onText });
-      const { variants, repaired } = await readOrRepair(text, truncated, plan.ctl.signal);
-      if (truncated) plan.notice = T.planCut;
-      else if (repaired) plan.notice = T.planRepaired;
-      plan.lastRaw = '';
-      await loadPlaces();
-      plan.variants = variants;
+      const { text, truncated } = await plan.sample(prompt, { ...sampleOpts(), signal, cache: false, onText });
+      const { variants } = await readOrRepair(text, truncated, signal);
+      plan.variants = variants.slice(0, 3).map(v => ({ ...v, stops: [] }));
       plan.live.writing = null;
-      reevaluate();
+      savePlan(true);
+      setPhase(T.planDetailing);
+      render();
+      await loadPlaces();
+      // Two variants at a time: the platform runs a couple of requests per person at once.
+      await pool(plan.variants.map((_, i) => () => completeVariant(i, signal)), 2);
+      if (plan.variants.some((v, i) => plan.jobs[i] && plan.jobs[i].phase === 'error')) plan.notice = T.planSomeFailed;
       savePlan();
     } catch (e) {
       plan.error = sampleMessage(e);
       plan.lastRaw = e && e.text && e.code !== 'cancelled' ? String(e.text).slice(0, 4000) : '';
       if (plan.live) plan.live.writing = null;
       if (!plan.variants.length) Object.assign(plan, previous);
-      else { await loadPlaces(); reevaluate(); savePlan(); }
+      else { reevaluate(); savePlan(); }
     } finally {
       ls.set('twr2-plan-running', '');
       stopClock();
-      plan.running = false; plan.ctl = null; plan.phase = '';
+      Object.assign(plan, { running: false, ctl: null, phase: '' });
       render();
     }
+  }
+
+  async function pool(tasks, n) {
+    let next = 0;
+    const worker = async () => { while (next < tasks.length) { const k = next++; await tasks[k](); } };
+    await Promise.all(Array.from({ length: Math.min(n, tasks.length) }, worker));
+  }
+
+  /** Work out one variant into places and continue it until it is complete and long enough. Never throws except on Stop. */
+  async function completeVariant(i, signal) {
+    const job = plan.jobs[i] = { phase: 'detail', writing: null, startedAt: Date.now(), rounds: 0 };
+    let v = plan.variants[i];
+    const requested = Number(plan.form.days) || 0;
+    try {
+      if (!v.stops.length) {
+        const idea = { title: v.title, idea: v.idea, route: v.route, estimate: v.estimate, volunteer: v.volunteerNote };
+        const prompt = P.buildPlanPrompt(formForCalc(), { lang, today: new Date().toISOString().slice(0, 10), mode: 'detail', idea, safety: safetyLines() });
+        const { text, truncated } = await plan.sample(prompt, { ...sampleOpts(), signal, cache: false, onText: ({ text: tx }) => { const r = P.parseVariantLines(tx); job.writing = r.variants[0] || r.writing; updateLive(); } });
+        let next = P.parseAnswer(text)[0];
+        if (!next && truncated) { const w = P.parseVariantLines(text).writing; if (w && w.stops.length) next = { stops: w.stops }; }
+        if (!next) next = (await readOrRepair(text, truncated, signal)).variants[0];
+        if (!next || !next.stops.length) throw { code: 'invalid_json', text };
+        v = { ...v, stops: next.stops, why: next.why || v.why, transport: next.transport || v.transport, risks: next.risks || v.risks, incomplete: !!truncated };
+        plan.variants[i] = v;
+        job.writing = null;
+        reevaluate(); savePlan(true); render();
+      }
+      // Continue while the answer was cut off or the route falls clearly short of the trip length.
+      while (job.rounds < 5) {
+        const ev = P.evaluate(v, formForCalc(), places, { countries, lang, safety: safetyData });
+        const days = ev.days !== null ? ev.days : v.stops.reduce((n, s) => n + (s.nights || 0), 0);
+        const short = requested && requested - days >= Math.max(5, Math.round(requested * 0.12));
+        if (!v.incomplete && !short) break;
+        job.phase = 'continue'; job.rounds++; job.writing = null; updateLive();
+        const prompt = P.buildPlanPrompt(formForCalc(), { lang, today: new Date().toISOString().slice(0, 10), mode: 'continue', idea: { title: v.title, idea: v.idea, route: v.route }, done: v.stops, doneNights: v.stops.reduce((n, s) => n + (s.nights || 0), 0), remainingDays: Math.max(1, requested - days), safety: safetyLines() });
+        const { text, truncated } = await plan.sample(prompt, { ...sampleOpts(), signal, cache: false, onText: ({ text: tx }) => { job.writing = { stops: P.parseStopsAnswer(tx) }; updateLive(); } });
+        // Drop places Claude repeats from the end of the route, and stop adding once the trip length is reached.
+        const recent = new Set(v.stops.slice(-6).map(s => C.fold(s.name)));
+        let nights = v.stops.reduce((n, s) => n + (s.nights || 0), 0);
+        const fresh = [];
+        for (const s of P.parseStopsAnswer(text)) {
+          if (recent.has(C.fold(s.name))) continue;
+          if (requested && nights >= requested) break;
+          fresh.push(s); recent.add(C.fold(s.name)); nights += s.nights || 0;
+        }
+        if (!fresh.length) { v = { ...v, incomplete: false }; break; }
+        v = { ...v, stops: v.stops.concat(fresh).slice(0, 120), incomplete: !!truncated };
+        plan.variants[i] = v;
+        reevaluate(); savePlan(true); render();
+      }
+      job.phase = 'done';
+    } catch (e) {
+      if (e && e.code === 'cancelled') throw e;
+      job.phase = 'error'; job.error = sampleMessage(e);
+    }
+    job.writing = null;
+    plan.variants[i] = v;
+    reevaluate(); savePlan(true); render();
   }
 
   async function runRefine(i, override) {
@@ -1084,76 +1156,20 @@
   }
 
 
-  // Work out one overview variant into places (long trips), streaming the places into its card.
+  // Retry one variant by hand (after an error, or a variant from an older plan without places).
   async function runDetail(i) {
-    const v = plan.variants[i];
-    if (!v || plan.running || !plan.sample) return;
+    if (!plan.variants[i] || plan.running || !plan.sample) return;
     await loadSafety();
-    const idea = { title: v.title, idea: v.idea, route: v.route, estimate: v.estimate, volunteer: v.volunteerNote };
-    const prompt = P.buildPlanPrompt(formForCalc(), { lang, today: new Date().toISOString().slice(0, 10), mode: 'detail', idea, safety: safetyLines() });
-    Object.assign(plan, { running: true, detailing: i, detailWriting: null, error: '', notice: '', lastRaw: '', ctl: new AbortController(), phase: T.detailThinking });
+    Object.assign(plan, { running: true, error: '', notice: '', ctl: new AbortController(), phase: T.planDetailing });
     plan.open[i] = true;
-    loadPlaces();
+    await loadPlaces();
     startClock();
     render();
-    const onText = ({ text }) => {
-      const r = P.parseVariantLines(text);
-      plan.detailWriting = r.variants[0] || r.writing;
-      updateLive();
-    };
-    try {
-      const { text, truncated } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false, onText });
-      let next = P.parseAnswer(text)[0];
-      if (!next && truncated) { const w = P.parseVariantLines(text).writing; if (w && w.stops.length) next = { stops: w.stops }; }
-      if (!next) next = (await readOrRepair(text, truncated, plan.ctl.signal)).variants[0];
-      if (!next || !next.stops.length) throw { code: 'invalid_json', text };
-      await loadPlaces();
-      plan.variants[i] = { ...v, stops: next.stops, why: next.why || v.why, transport: next.transport || v.transport, risks: next.risks || v.risks, incomplete: !!truncated };
-      reevaluate();
-      savePlan();
-    } catch (e) {
-      plan.error = sampleMessage(e);
-      plan.lastRaw = e && e.text && e.code !== 'cancelled' ? String(e.text).slice(0, 4000) : '';
-    } finally {
-      stopClock();
-      Object.assign(plan, { running: false, detailing: -1, detailWriting: null, ctl: null, phase: '' });
-      render();
-    }
+    try { await completeVariant(i, plan.ctl.signal); }
+    catch (e) { plan.error = sampleMessage(e); }
+    finally { stopClock(); Object.assign(plan, { running: false, ctl: null, phase: '' }); render(); }
   }
-
-  // A detailed route was cut off: ask for the remaining places only and append them.
-  async function runContinue(i) {
-    const v = plan.variants[i], ev = plan.evals[i];
-    if (!v || !v.stops.length || plan.running || !plan.sample) return;
-    await loadSafety();
-    const doneNights = v.stops.reduce((n, s) => n + (s.nights || 0), 0);
-    const requested = Number(plan.form.days) || 0;
-    const remainingDays = Math.max(1, requested - (ev && ev.days !== null ? ev.days : doneNights));
-    const idea = { title: v.title, idea: v.idea, route: v.route };
-    const prompt = P.buildPlanPrompt(formForCalc(), { lang, today: new Date().toISOString().slice(0, 10), mode: 'continue', idea, done: v.stops, doneNights, remainingDays, safety: safetyLines() });
-    Object.assign(plan, { running: true, detailing: i, error: '', ctl: new AbortController(), phase: T.continuing });
-    startClock();
-    render();
-    try {
-      const { text, truncated } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false });
-      const more = P.parseStopsAnswer(text);
-      if (!more.length) throw { code: truncated ? 'truncated' : 'invalid_json', text };
-      // Claude sometimes repeats the last finished place: drop exact repeats at the seam.
-      const lastName = C.fold(v.stops[v.stops.length - 1].name);
-      const fresh = C.fold(more[0].name) === lastName ? more.slice(1) : more;
-      plan.variants[i] = { ...v, stops: v.stops.concat(fresh).slice(0, 120), incomplete: !!truncated };
-      await loadPlaces();
-      reevaluate();
-      savePlan();
-    } catch (e) {
-      plan.error = sampleMessage(e);
-      plan.lastRaw = e && e.text && e.code !== 'cancelled' ? String(e.text).slice(0, 4000) : '';
-    } finally {
-      stopClock();
-      Object.assign(plan, { running: false, detailing: -1, ctl: null, phase: '' });
-      render();
-    }
-  }
+  const runContinue = runDetail;
 
   async function applyVariant(i, mode) {
     const v = plan.variants[i];
@@ -1223,6 +1239,49 @@
       render();
     }
   }
+  // ---------- safety check for the active trip ----------
+  const safetyCheck = { running: false, error: '', ctl: null };
+  async function runSafetyCheck() {
+    const t = active();
+    if (!t || safetyCheck.running) return;
+    Object.assign(safetyCheck, { running: true, error: '', ctl: new AbortController() });
+    render();
+    try {
+      // Reload the advice data; a newer published version replaces the one in memory.
+      try { const r = await fetch('data/safety.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) safetyData = await r.json(); } catch (e) { /* keep what we have */ }
+      const items = C.schedule(t, ctx()).items;
+      const hits = P.safetyFor(t.stops.map(s => s.place.cc), safetyData);
+      const dataDate = String((safetyData && safetyData.fetchedAt) || '').slice(0, 10);
+      let result = { at: new Date().toISOString().slice(0, 10), dataDate, summary: hits.length ? '' : T.safetyNone, stops: [], change: '' };
+      if (hits.length && plan.sample) {
+        const prompt = P.buildSafetyPrompt(items.map(it => ({ name: it.stop.place.name, cc: it.stop.place.cc, arrival: it.arrival, nights: it.nights })), hits, { lang, today: new Date().toISOString().slice(0, 10) });
+        const { text } = await plan.sample(prompt, { modelTier: 'default', effort: 'low', signal: safetyCheck.ctl.signal, cache: false });
+        result = { ...result, ...P.parseSafetyAnswer(text) };
+      } else if (hits.length) {
+        result.summary = T.safetyNoClaude;
+      }
+      activeId = t.id;
+      edit(tt => { tt.safetyCheck = result; });
+    } catch (e) {
+      safetyCheck.error = sampleMessage(e);
+    } finally {
+      Object.assign(safetyCheck, { running: false, ctl: null });
+      render();
+    }
+  }
+  function safetyReplan() {
+    const t = active();
+    if (!t || !t.safetyCheck) return;
+    const flagged = (t.safetyCheck.stops || []).filter(x => x.risk === 'high' || x.risk === 'medium').map(x => x.name);
+    plan.form = planDefaults();
+    plan.form.useCurrent = true;
+    plan.form.avoid = flagged.join(', ');
+    plan.form.text = T.safetyReplanText(flagged.join(', '));
+    ui.view = 'plan';
+    render();
+    window.scrollTo(0, 0);
+  }
+
   // ---------- misc ----------
   let toastTimer = 0;
   function toast(msg) {
