@@ -70,7 +70,7 @@
       pace: 'Tempo', offbeat: 'Abseits der Touristenpfade', interests: 'Interessen', nightBus: 'Nachtbusse in Ordnung', flights: 'Inlandsflüge erlaubt',
       target: 'Zielbudget all-in', cap: 'Obergrenze', outbound: 'Anreise (Flug)', returnTrip: 'Rückreise (Flug)', reserve: 'Reserve',
       must: 'Muss rein', mustPh: 'z. B. Machu Picchu, Salar de Uyuni', avoid: 'Lieber nicht', avoidPh: 'z. B. Großstädte, Venezuela', fixed: 'Feste Termine', fixedPh: 'z. B. 24.1. Kurs in Cusco',
-      useCurrent: 'Meine aktuelle Route als Grundlage nehmen', volunteer: 'Volunteering', volHours: 'Max. Stunden/Woche', thorough: 'Gründlicher planen (deutlich langsamer)', stopHint: (a, b, v, n) => `Richtwert: ${a}–${b} Orte pro Variante (im Schnitt ~${String(n).replace('.', ',')} Nächte pro Ort), ${v === 1 ? 'eine Variante, damit die Antwort nicht zu lang wird' : v + ' Varianten'}`, perDay: n => `≈ ${n} € pro Person und Tag für alles vor Ort` },
+      useCurrent: 'Meine aktuelle Route als Grundlage nehmen', volunteer: 'Volunteering', volHours: 'Max. Stunden/Woche', thorough: 'Gründlicher planen (deutlich langsamer)', tight: 'sehr knapp, Volunteering könnte helfen', stopHint: (a, b, v, n) => `Richtwert: ${a}–${b} Orte pro Variante (im Schnitt ~${String(n).replace('.', ',')} Nächte pro Ort), ${v === 1 ? 'eine Variante, damit die Antwort nicht zu lang wird' : v + ' Varianten'}`, perDay: n => `≈ ${n} € pro Person und Tag für alles vor Ort` },
     paces: { relaxed: 'Entspannt', balanced: 'Ausgewogen', intense: 'Intensiv' },
     offbeats: { low: 'Wenig', medium: 'Mittel', high: 'Viel' },
     interestNames: { nature: 'Natur & Wandern', culture: 'Städte & Kultur', beach: 'Strand', festivals: 'Feste & Nachtleben', food: 'Essen', adventure: 'Abenteuer' },
@@ -115,7 +115,12 @@
     volSummary: (n, r) => `Volunteering: ${n} ${n === 1 ? 'Spot' : 'Spots'} · bei Zusage ${r} günstiger`,
     costCheck: 'Kosten mit Claude prüfen', costChecking: 'Claude schätzt Preise …', costDone: n => `Preise für ${n} Orte aktualisiert.`,
     costHint: 'Holt für jeden Ort realistische Preise im Reisemonat und die übliche Verbindung. Die App prüft jede Zahl.',
-    volunteers: { no: 'Nein', fit: 'Wo es passt', focus: 'Gezielt sparen' },
+    volunteers: { auto: 'Automatisch', no: 'Nein', fit: 'Wo es passt', focus: 'Gezielt sparen' },
+    advTitle: 'Empfehlung: Volunteering',
+    advText: (gap, n, weeks, saving, closes, against, used) => `${used ? 'Auch mit dem eingeplanten Volunteering liegt' : 'Selbst'} die günstigste Variante ${used ? '' : 'liegt '}${gap} über ${against === 'target' ? 'deinem Ziel' : 'deiner Obergrenze'}. Mit ${n} ${used ? 'weiteren ' : ''}Volunteering-${n === 1 ? 'Station' : 'Stationen'} (zusammen rund ${weeks} ${weeks === 1 ? 'Woche' : 'Wochen'}, Unterkunft gestellt) ließen sich grob ${saving} sparen. ${closes ? 'Das könnte die Lücke schließen.' : 'Das allein reicht wohl nicht; günstigere Länder oder eine kürzere Reise helfen zusätzlich.'}`,
+    advReplan: 'Mit Volunteering neu planen', advRefine: l => `Variante ${l} mit Volunteering überarbeiten`,
+    advNote: 'Volunteering heißt meist 20–30 Stunden Mitarbeit pro Woche gegen ein Bett, manchmal auch Essen. Die Ersparnis zählt im Budget erst, wenn ein Host zusagt.',
+    advRefineText: (n, h, d) => `Baue ${n} Volunteering-${n === 1 ? 'Station' : 'Stationen'} von je etwa ${d} Nächten an Orten mit vielen Angeboten ein (höchstens ${h} Stunden pro Woche), damit das Budget aufgeht. Die Gesamtdauer bleibt gleich, dafür weniger Ortswechsel.`,
     mapEmpty: 'Die Karte zeigt deine Route, sobald zwei Orte drin sind.'
   };
   const en = {
@@ -182,7 +187,7 @@
       pace: 'Pace', offbeat: 'Off the beaten track', interests: 'Interests', nightBus: 'Night buses are fine', flights: 'Domestic flights allowed',
       target: 'Target budget all-in', cap: 'Cap', outbound: 'Getting there (flight)', returnTrip: 'Getting home (flight)', reserve: 'Reserve',
       must: 'Must include', mustPh: 'e.g. Machu Picchu, Salar de Uyuni', avoid: 'Avoid', avoidPh: 'e.g. big cities, Venezuela', fixed: 'Fixed dates', fixedPh: 'e.g. course in Cusco on 24 Jan',
-      useCurrent: 'Build on my current route', volunteer: 'Volunteering', volHours: 'Max. hours/week', thorough: 'Plan more thoroughly (much slower)', stopHint: (a, b, v, n) => `Guide: ${a}–${b} places per variant (about ${n} nights per place), ${v === 1 ? 'one variant so the answer does not get too long' : v + ' variants'}`, perDay: n => `≈ €${n} per person per day for everything on the ground` },
+      useCurrent: 'Build on my current route', volunteer: 'Volunteering', volHours: 'Max. hours/week', thorough: 'Plan more thoroughly (much slower)', tight: 'very tight, volunteering could help', stopHint: (a, b, v, n) => `Guide: ${a}–${b} places per variant (about ${n} nights per place), ${v === 1 ? 'one variant so the answer does not get too long' : v + ' variants'}`, perDay: n => `≈ €${n} per person per day for everything on the ground` },
     paces: { relaxed: 'Relaxed', balanced: 'Balanced', intense: 'Intense' },
     offbeats: { low: 'Little', medium: 'Some', high: 'Lots' },
     interestNames: { nature: 'Nature & hiking', culture: 'Cities & culture', beach: 'Beaches', festivals: 'Festivals & nightlife', food: 'Food', adventure: 'Adventure' },
@@ -227,7 +232,12 @@
     volSummary: (n, r) => `Volunteering: ${n} ${n === 1 ? 'spot' : 'spots'} · ${r} cheaper once confirmed`,
     costCheck: 'Check costs with Claude', costChecking: 'Claude is estimating prices …', costDone: n => `Prices updated for ${n} places.`,
     costHint: 'Gets realistic prices for each place in the travel month and the usual connection. The app checks every figure.',
-    volunteers: { no: 'No', fit: 'Where it fits', focus: 'Save deliberately' },
+    volunteers: { auto: 'Automatic', no: 'No', fit: 'Where it fits', focus: 'Save deliberately' },
+    advTitle: 'Recommendation: volunteering',
+    advText: (gap, n, weeks, saving, closes, against, used) => `${used ? 'Even with the volunteering already planned, the' : 'Even the'} cheapest variant is ${gap} over ${against === 'target' ? 'your target' : 'your cap'}. With ${n} ${used ? 'more ' : ''}volunteering ${n === 1 ? 'stay' : 'stays'} (around ${weeks} ${weeks === 1 ? 'week' : 'weeks'} in total, accommodation provided) you could save roughly ${saving}. ${closes ? 'That could close the gap.' : 'That alone probably is not enough; cheaper countries or a shorter trip would help too.'}`,
+    advReplan: 'Plan again with volunteering', advRefine: l => `Rework variant ${l} with volunteering`,
+    advNote: 'Volunteering usually means 20–30 hours of work per week for a bed, sometimes meals. The saving only counts in the budget once a host confirms.',
+    advRefineText: (n, h, d) => `Add ${n} volunteering ${n === 1 ? 'stay' : 'stays'} of about ${d} nights each in places with many offers (at most ${h} hours per week) so the budget works out. Keep the total length; move around less instead.`,
     mapEmpty: 'The map shows your route once it has two places.'
   };
   g.WornI18n = { de, en };

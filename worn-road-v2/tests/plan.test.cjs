@@ -163,3 +163,27 @@ test('reader copes with pretty-printed JSON, arrays, fences, prose and nested st
   assert.equal(part.writing.title, 'B');
   assert.equal(part.writing.stops[0].transfer.hours, 20);
 });
+
+test('volunteering advice appears only when the cheapest variant misses the budget', () => {
+  const v = P.cleanVariant({ title: 'V', stops: [
+    { name: 'Lima', country: 'PE', lat: -12.04, lon: -77.03, nights: 20, cost: { bed: [20, 30], food: [10, 16], local: [5, 9] } },
+    { name: 'Cusco', country: 'PE', lat: -13.52, lon: -71.97, nights: 20, transfer: { mode: 'flight', h: 3.5, eur: [45, 110] }, cost: { bed: [18, 28], food: [9, 14], local: [5, 10] } }] });
+  const f = { ...form, days: 41, target: 800, cap: 1200 };
+  const e = P.evaluate(v, f, places, { countries, lang: 'de' });
+  const a = P.volunteerAdvice([e], f);
+  assert.ok(a && a.spots >= 1 && a.saving[0] > 0);
+  assert.equal(a.against, 'target');
+  assert.equal(P.volunteerAdvice([e], { ...f, target: 100000 }), null);
+  assert.equal(P.volunteerAdvice([e], { ...f, volunteer: 'focus' }), null);
+  assert.match(P.buildPlanPrompt({ ...f, volunteer: 'auto' }, { lang: 'de' }), /Nur wenn Budget, Dauer und Wünsche/);
+});
+
+test('volunteering advice never takes more than half the trip', () => {
+  const v = P.cleanVariant({ title: 'V', stops: [
+    { name: 'Lima', country: 'PE', lat: -12.04, lon: -77.03, nights: 27, cost: { bed: [40, 60], food: [10, 16], local: [5, 9] } },
+    { name: 'Cusco', country: 'PE', lat: -13.52, lon: -71.97, nights: 27, transfer: { mode: 'flight', h: 3.5, eur: [45, 110] }, cost: { bed: [40, 60], food: [9, 14], local: [5, 10] } }] });
+  const f = { ...form, days: 54, target: 300, cap: 400 };
+  const a = P.volunteerAdvice([P.evaluate(v, f, places, { countries, lang: 'de' })], f);
+  assert.ok(a.spots * a.stay <= 27);
+  assert.equal(P.volunteerAdvice([P.evaluate(v, { ...f, days: 10 }, places, { countries, lang: 'de' })], { ...f, days: 10 }), null);
+});

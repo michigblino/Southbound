@@ -599,7 +599,7 @@
 
   function planDefaults() {
     const t = active();
-    const f = { text: '', where: '', start: '', days: 30, from: '', to: '', travelers: 1, style: 'hostel', pace: 'balanced', offbeat: 'medium', interests: ['nature', 'culture'], volunteer: 'no', volHours: 30,
+    const f = { text: '', where: '', start: '', days: 30, from: '', to: '', travelers: 1, style: 'hostel', pace: 'balanced', offbeat: 'medium', interests: ['nature', 'culture'], volunteer: 'auto', volHours: 30,
       nightBus: true, flights: true, target: '', cap: '', outbound: '', returnTrip: '', reserve: '', must: '', avoid: '', fixed: '', useCurrent: false };
     const d = new Date(); d.setUTCMonth(d.getUTCMonth() + 2, 1); f.start = d.toISOString().slice(0, 10);
     if (t) {
@@ -638,12 +638,12 @@
         ${field('from', 'text', 'maxlength="120"')}${field('to', 'text', 'maxlength="120"')}
         <label class="field"><span>${esc(T.style)}</span><select id="pf-style" data-pf="style">${C.STYLES.map(s => `<option value="${s}"${f.style === s ? ' selected' : ''}>${esc(T.styles[s])}</option>`).join('')}</select></label>
       </div>
-      <div class="chips">${seg('pace', ['relaxed', 'balanced', 'intense'], T.paces)}${seg('offbeat', ['low', 'medium', 'high'], T.offbeats)}${seg('volunteer', ['no', 'fit', 'focus'], T.volunteers)}
+      <div class="chips">${seg('pace', ['relaxed', 'balanced', 'intense'], T.paces)}${seg('offbeat', ['low', 'medium', 'high'], T.offbeats)}${seg('volunteer', ['auto', 'no', 'fit', 'focus'], T.volunteers)}
         ${f.volunteer && f.volunteer !== 'no' ? `<label class="field" style="max-width:150px"><span>${esc(T.pf.volHours)}</span><input id="pf-volHours" type="number" min="5" max="60" data-pf="volHours" value="${esc(f.volHours ?? 30)}"></label>` : ''}</div>
       <div class="field"><span>${esc(T.pf.interests)}</span><div class="chips">${P.INTERESTS.map(i => `<button type="button" class="chip" data-action="pf-interest" data-v="${i}" aria-pressed="${f.interests.includes(i)}">${esc(T.interestNames[i])}</button>`).join('')}</div></div>
       <div class="chips"><label class="check"><input id="pf-nightBus" type="checkbox" data-pf="nightBus" ${f.nightBus ? 'checked' : ''}>${esc(T.pf.nightBus)}</label><label class="check"><input id="pf-flights" type="checkbox" data-pf="flights" ${f.flights ? 'checked' : ''}>${esc(T.pf.flights)}</label><label class="check"><input id="pf-thorough" type="checkbox" data-pf="thorough" ${f.thorough ? 'checked' : ''}>${esc(T.pf.thorough)}</label></div>
       <div class="plan-grid">${field('target', 'number', 'min="0" step="100"')}${field('cap', 'number', 'min="0" step="100"')}${field('outbound', 'number', 'min="0" step="10"')}${field('returnTrip', 'number', 'min="0" step="10"')}${field('reserve', 'number', 'min="0" step="50"')}
-        <div class="field"><span>&nbsp;</span><span class="small muted" id="pf-perday">${perDay !== null ? esc(T.pf.perDay(perDay)) : ''}</span></div></div>
+        <div class="field"><span>&nbsp;</span><span class="small muted" id="pf-perday">${esc(perDayText(perDay))}</span></div></div>
       <p class="small muted" id="pf-stops" style="margin:0">${esc(stopHint())}</p>
       <div class="plan-grid">${field('must', 'text', `maxlength="400" placeholder="${esc(T.pf.mustPh)}"`)}${field('avoid', 'text', `maxlength="400" placeholder="${esc(T.pf.avoidPh)}"`)}${field('fixed', 'text', `maxlength="400" placeholder="${esc(T.pf.fixedPh)}"`)}</div>
       ${t && t.stops.length ? `<label class="check"><input id="pf-useCurrent" type="checkbox" data-pf="useCurrent" ${f.useCurrent ? 'checked' : ''}>${esc(T.pf.useCurrent)} (${esc(t.name || T.untitled)})</label>` : ''}
@@ -655,7 +655,13 @@
       ${plan.live ? (plan.running ? `<div class="live" id="plan-live" aria-live="off">${liveHtml()}</div>` : `<details class="live-log"><summary>${esc(T.liveLog)}</summary><div class="live">${liveHtml()}</div></details>`) : ''}
     </form>`;
     const waiting = plan.running && plan.refining < 0 ? Array.from({ length: Math.max(0, (plan.expected || 3) - plan.variants.length) }, (_, k) => `<article class="panel variant pending"><div class="v-head"><span class="v-letter">${'ABC'[plan.variants.length + k]}</span><h3 class="muted">…</h3></div></article>`).join('') : '';
-    const results = plan.variants.length || waiting ? `<p class="small muted">${esc(T.aiNote)}</p><div class="variants">${plan.variants.map((v, i) => variantView(v, plan.evals[i], i, disabled)).join('')}${waiting}</div>` : '';
+    const adv = !plan.running && plan.evals.length === plan.variants.length && plan.variants.length ? P.volunteerAdvice(plan.evals, formForCalc()) : null;
+    const advice = adv ? `<div class="panel advice"><div class="label">${esc(T.advTitle)}</div>
+      <p>${esc(T.advText(range(adv.gap), adv.spots, adv.weeks, range(adv.saving), adv.closes, adv.against, adv.usedAlready))}</p>
+      <div class="actions"><button class="btn primary" type="button" data-action="adv-replan" data-spots="${adv.spots}" ${plan.sample ? '' : 'disabled'}>${esc(T.advReplan)}</button>
+      <button class="btn" type="button" data-action="adv-refine" data-i="${adv.index}" data-spots="${adv.spots}" data-stay="${adv.stay}" ${plan.sample ? '' : 'disabled'}>${esc(T.advRefine('ABC'[adv.index]))}</button></div>
+      <p class="small muted" style="margin:8px 0 0">${esc(T.advNote)}</p></div>` : '';
+    const results = plan.variants.length || waiting ? advice + `<p class="small muted">${esc(T.aiNote)}</p><div class="variants">${plan.variants.map((v, i) => variantView(v, plan.evals[i], i, disabled)).join('')}${waiting}</div>` : '';
     return `<div class="plan"><header class="plan-head"><div class="label">${esc(T.navPlan)}</div><h1>${esc(T.planTitle)}</h1><p class="muted">${esc(T.planIntro)}</p></header>${form}${results}</div>`;
   }
 
@@ -699,6 +705,7 @@
     </article>`;
   }
 
+  function perDayText(n) { return n === null ? '' : T.pf.perDay(n) + (n < 25 && plan.form && plan.form.volunteer === 'no' ? ' · ' + T.pf.tight : ''); }
   function stopHint() { const sp = P.stopPlan(formForCalc()); return T.pf.stopHint(sp.min, sp.max, sp.variants, sp.avgNights); }
   function planInput(el) {
     const k = el.dataset.pf;
@@ -708,7 +715,7 @@
     const sh = document.getElementById('pf-stops');
     if (sh) sh.textContent = stopHint();
     const pd = document.getElementById('pf-perday');
-    if (pd) { const n = P.dailyBudget(formForCalc()); pd.textContent = n !== null ? T.pf.perDay(n) : ''; }
+    if (pd) pd.textContent = perDayText(P.dailyBudget(formForCalc()));
   }
 
   function planClick(a, el, e) {
@@ -737,6 +744,13 @@
     if (a === 'apply-current') { applyVariant(Number(el.dataset.i), 'current'); return true; }
     if (a === 'refine') { runRefine(Number(el.dataset.i)); return true; }
     if (a === 'cost-check') { runCostCheck(); return true; }
+    if (a === 'adv-replan') { plan.form.volunteer = Number(el.dataset.spots) > 1 ? 'focus' : 'fit'; runPlan(); return true; }
+    if (a === 'adv-refine') {
+      const i = Number(el.dataset.i), n = Number(el.dataset.spots);
+      plan.feedback[i] = T.advRefineText(n, Number(plan.form.volHours) || 30, Number(el.dataset.stay) || 21);
+      runRefine(i, { volunteer: n > 1 ? 'focus' : 'fit' });
+      return true;
+    }
     if (a === 'cost-stop') { if (costCheck.ctl) costCheck.ctl.abort(); return true; }
     return false;
   }
@@ -905,9 +919,10 @@
     }
   }
 
-  async function runRefine(i) {
+  async function runRefine(i, override) {
     const v = plan.variants[i], ev = plan.evals[i];
     if (!v || !ev || !plan.sample || plan.running) return;
+    if (override) Object.assign(plan.form, override);
     const prompt = P.buildRefinePrompt(formForCalc(), v, ev.issues, plan.feedback[i] || '', { lang, today: new Date().toISOString().slice(0, 10) });
     plan.running = true; plan.refining = i; plan.error = ''; plan.ctl = new AbortController();
     plan.phase = T.refining;

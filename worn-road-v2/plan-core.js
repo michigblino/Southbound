@@ -81,7 +81,8 @@
     const volH = int(form.volHours, 5, 60) || 30;
     if (form.volunteer === 'fit') lines.push(L({ de: `Volunteering: Wo es gut passt, eine Volunteering-Station einplanen (meist 2–4 Wochen), an Orten mit vielen Angeboten auf Worldpackers oder Workaway (Hostels, Farmen, Projekte). Höchstens ${volH} Stunden pro Woche.`, en: `Volunteering: where it fits well, include one volunteering stay (usually 2–4 weeks) in a place with many offers on Worldpackers or Workaway (hostels, farms, projects). At most ${volH} hours per week.` }));
     else if (form.volunteer === 'focus') lines.push(L({ de: `Volunteering: Gezielt mehrere Volunteering-Stationen (je meist 2–4 Wochen) einplanen, um Unterkunftskosten zu sparen, an Orten mit vielen Angeboten auf Worldpackers oder Workaway. Höchstens ${volH} Stunden pro Woche.`, en: `Volunteering: deliberately include several volunteering stays (usually 2–4 weeks each) to save on accommodation, in places with many offers on Worldpackers or Workaway. At most ${volH} hours per week.` }));
-    else lines.push(L({ de: 'Kein Volunteering.', en: 'No volunteering.' }));
+    else if (form.volunteer === 'no') lines.push(L({ de: 'Kein Volunteering.', en: 'No volunteering.' }));
+    else lines.push(L({ de: `Volunteering: Nur wenn Budget, Dauer und Wünsche sonst nicht gut zusammenpassen (z. B. wenig Geld für eine lange Reise), plane an passenden Orten mit vielen Angeboten auf Worldpackers oder Workaway eine oder mehrere Volunteering-Stationen ein (meist 2–4 Wochen, höchstens ${volH} Stunden pro Woche) und begründe das kurz in "why". Sonst kein Volunteering.`, en: `Volunteering: only if budget, length and wishes do not otherwise fit together well (e.g. little money for a long trip), include one or more volunteering stays (usually 2–4 weeks, at most ${volH} hours per week) in suitable places with many offers on Worldpackers or Workaway, and say why briefly in "why". Otherwise no volunteering.` }));
     if (form.must) lines.push(L({ de: 'Muss rein: ', en: 'Must include: ' }) + str(form.must, 400));
     if (form.avoid) lines.push(L({ de: 'Lieber nicht: ', en: 'Avoid: ' }) + str(form.avoid, 400));
     if (form.fixed) lines.push(L({ de: 'Feste Termine: ', en: 'Fixed dates: ' }) + str(form.fixed, 400));
@@ -389,6 +390,35 @@
   /** Whole answer, any of the shapes above. */
   function parseAnswer(text) { return parseVariantLines(text).variants; }
 
+  /** When even the cheapest variant misses the budget, estimate what volunteering stays (accommodation provided) would save. */
+  function volunteerAdvice(evals, form) {
+    const list = (evals || []).filter(Boolean);
+    if (!list.length || form.volunteer === 'focus') return null;
+    const target = money(form.target), cap = money(form.cap);
+    const limit = target !== null ? target : cap;
+    if (limit === null) return null;
+    const best = list.reduce((a, b) => (b.budget.total[0] < a.budget.total[0] ? b : a));
+    const [low, high] = best.budget.total;
+    if (high <= limit) return null;
+    // Lodging per night across the route, as the share a host would cover.
+    const nights = best.budget.schedule.items.reduce((n, it) => n + it.nights + it.waitNights, 0);
+    if (!nights) return null;
+    const lodging = best.budget.categories.lodging;
+    const perNight = [lodging[0] / nights, lodging[1] / nights];
+    // At most half of the trip as volunteering; stays of 10–21 nights. Trips under two weeks get no advice.
+    const days = int(form.days, 1, 730) || best.days || nights;
+    if (days < 14) return null;
+    const stay = Math.round(Math.min(21, Math.max(10, days * 0.4)));
+    const maxSpots = Math.max(1, Math.floor(days * 0.5 / stay));
+    const perSpot = [perNight[0] * stay, perNight[1] * stay];
+    const gap = [Math.max(0, low - limit), high - limit];
+    const mid = (perSpot[0] + perSpot[1]) / 2;
+    if (mid < 20) return null; // lodging is already almost free: volunteering would not change much
+    const spots = Math.max(1, Math.min(maxSpots, 4, Math.ceil(gap[1] / mid)));
+    const saving = [Math.round(perSpot[0] * spots), Math.round(perSpot[1] * spots)];
+    return { index: list.indexOf(best), gap: gap.map(Math.round), perSpot: perSpot.map(Math.round), spots, saving, closes: saving[1] >= gap[0], stay, weeks: Math.round(spots * stay / 7), against: target !== null ? 'target' : 'cap', usedAlready: best.volunteerStops };
+  }
+
   /** How many stops make sense: from length, pace and volunteering. Long trips mean slower travel, so more nights per place. */
   function stopPlan(form) {
     const days = int(form.days, 1, 730) || 30;
@@ -406,7 +436,7 @@
     return { min, max, variants, avgNights: Math.round(avg * 10) / 10 };
   }
 
-  const api = { scanJson, collectVariants, stopPlan, PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, cleanCost, cleanTransfer, buildCostPrompt, parseCostAnswer, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
+  const api = { scanJson, collectVariants, stopPlan, volunteerAdvice, PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, cleanCost, cleanTransfer, buildCostPrompt, parseCostAnswer, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
   g.WornPlan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
