@@ -594,7 +594,14 @@
   const plan = { sample: null, checked: false, form: null, live: null, running: false, ctl: null, phase: '', error: '', variants: [], evals: [], basedOn: null, refining: -1, feedback: {} };
   try {
     const saved = JSON.parse(ls.get('twr2-plan') || 'null');
-    if (saved && saved.form && Array.isArray(saved.variants)) { plan.form = saved.form; plan.variants = saved.variants.map(P.cleanVariant).filter(Boolean); plan.basedOn = saved.basedOn || null; }
+    if (saved && saved.form && Array.isArray(saved.variants)) {
+      plan.form = saved.form; plan.variants = saved.variants.map(P.cleanVariant).filter(Boolean); plan.basedOn = saved.basedOn || null;
+      // The page was closed while Claude was still writing: keep what was finished and say so.
+      if (saved.partial) { plan.interrupted = { done: plan.variants.length, expected: saved.expected || 3 }; ui.view = 'plan'; }
+    }
+    // A run that started but never finished, before any variant was written.
+    if (!plan.interrupted && ls.get('twr2-plan-running')) { plan.interrupted = { done: 0, expected: Number(ls.get('twr2-plan-running')) || 3 }; ui.view = 'plan'; }
+    ls.set('twr2-plan-running', '');
   } catch (e) { /* no saved proposals */ }
 
   function planDefaults() {
@@ -611,7 +618,20 @@
     }
     return f;
   }
-  function savePlan() { ls.set('twr2-plan', JSON.stringify({ form: plan.form, variants: plan.variants, basedOn: plan.basedOn })); }
+  function savePlan(partial) { ls.set('twr2-plan', JSON.stringify({ form: plan.form, variants: plan.variants, basedOn: plan.basedOn, partial: !!partial, expected: plan.expected || 3, at: new Date().toISOString() })); }
+
+  // Keep the phone screen on while Claude works, so the device does not sleep and drop the request.
+  let wakeLock = null, wantAwake = false;
+  async function keepAwake(on) {
+    wantAwake = on;
+    try {
+      if (on && !wakeLock && navigator.wakeLock && document.visibilityState === 'visible') {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+    } catch (e) { wakeLock = null; /* not allowed here: planning still works */ }
+  }
+  document.addEventListener('visibilitychange', () => { if (wantAwake && document.visibilityState === 'visible') keepAwake(true); });
   function reevaluate() {
     if (!plan.form || !plan.variants.length) { plan.evals = []; return; }
     plan.evals = plan.variants.map(v => P.evaluate(v, formForCalc(), places, { countries, lang }));
@@ -651,7 +671,7 @@
       ${t ? `<button class="btn ghost" type="button" data-action="view-trip">${esc(T.backToTrip)}</button>` : ''}</div>
       ${plan.checked && !plan.sample ? `<p class="note">${esc(T.planUnavailable)}</p>` : ''}
       <p class="small" id="plan-status" aria-live="polite">${plan.running && plan.refining < 0 ? esc(plan.phase) : ''}</p>
-      ${plan.error ? `<p class="note bad">${esc(plan.error)}</p>` : ''}${plan.notice && !plan.running ? `<p class="note">${esc(plan.notice)}</p>` : ''}
+      ${plan.error ? `<p class="note bad">${esc(plan.error)}</p>` : ''}${plan.notice && !plan.running ? `<p class="note">${esc(plan.notice)}</p>` : ''}${plan.interrupted && !plan.running ? `<p class="note">${esc(T.planInterrupted(plan.interrupted.done, plan.interrupted.expected))}</p>` : ''}
       ${plan.live ? (plan.running ? `<div class="live" id="plan-live" aria-live="off">${liveHtml()}</div>` : `<details class="live-log"><summary>${esc(T.liveLog)}</summary><div class="live">${liveHtml()}</div></details>`) : ''}
     </form>`;
     const waiting = plan.running && plan.refining < 0 ? Array.from({ length: Math.max(0, (plan.expected || 3) - plan.variants.length) }, (_, k) => `<article class="panel variant pending"><div class="v-head"><span class="v-letter">${'ABC'[plan.variants.length + k]}</span><h3 class="muted">…</h3></div></article>`).join('') : '';
@@ -860,11 +880,12 @@
   const sampleOpts = () => (plan.form && plan.form.thorough ? { modelTier: 'complex', effort: 'medium' } : { modelTier: 'default', effort: 'low' });
   let tick = 0;
   function startClock() {
+    keepAwake(true);
     plan.startedAt = Date.now();
     clearInterval(tick);
     tick = setInterval(() => { setPhase(plan.phase); updateLive(); }, 1000);
   }
-  function stopClock() { clearInterval(tick); tick = 0; }
+  function stopClock() { clearInterval(tick); tick = 0; keepAwake(false); }
 
   async function runPlan() {
     const f = plan.form;
@@ -874,8 +895,9 @@
     const current = f.useCurrent && t ? t.stops.map(s => ({ name: s.place.name, cc: s.place.cc, nights: s.nights, fixedArrival: s.fixedArrival })) : null;
     const prompt = P.buildPlanPrompt(formForCalc(), { lang, today: new Date().toISOString().slice(0, 10), current });
     const previous = { variants: plan.variants, evals: plan.evals, basedOn: plan.basedOn };
-    plan.running = true; plan.error = ''; plan.notice = ''; plan.lastRaw = ''; plan.phase = T.planThinking; plan.ctl = new AbortController();
+    plan.running = true; plan.error = ''; plan.notice = ''; plan.lastRaw = ''; plan.interrupted = null; plan.phase = T.planThinking; plan.ctl = new AbortController();
     plan.expected = P.stopPlan(formForCalc()).variants;
+    ls.set('twr2-plan-running', String(plan.expected));
     plan.variants = []; plan.evals = []; plan.feedback = {};
     plan.basedOn = current ? t.id : null;
     plan.live = { brief: liveBrief(f, current), writing: null };
@@ -887,6 +909,7 @@
       const r = P.parseVariantLines(text);
       if (r.variants.length > plan.variants.length) {
         plan.variants = r.variants;
+        savePlan(true);
         if (places) reevaluate();
         render();
       }
@@ -913,6 +936,7 @@
       if (!plan.variants.length) Object.assign(plan, previous);
       else { await loadPlaces(); reevaluate(); savePlan(); }
     } finally {
+      ls.set('twr2-plan-running', '');
       stopClock();
       plan.running = false; plan.ctl = null; plan.phase = '';
       render();
