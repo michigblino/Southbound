@@ -227,6 +227,29 @@ textarea { background: var(--surface); border: 1px solid var(--line); border-rad
 .advice p { margin: 6px 0 0; max-width: 75ch; }
 .costcheck { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
+/* accordion variants and safety */
+.variant { gap: 0; }
+.v-toggle { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.v-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 6px; }
+.v-toggle .v-head { display: flex; align-items: center; gap: 10px; }
+.v-title { flex: 1; min-width: 0; font-family: var(--font-display); font-weight: 600; font-size: 22px; line-height: 1.1; }
+.v-chev { color: var(--muted); font-size: 18px; }
+.v-idea { font-size: 15px; }
+.v-course { line-height: 1.4; }
+.v-safety { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.v-body { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); display: flex; flex-direction: column; gap: 6px; }
+.v-route { margin: 6px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.variants { grid-template-columns: minmax(0, 1fr); }
+.tag.safety { text-transform: none; letter-spacing: 0; text-decoration: none; }
+.tag.safety.warning { background: var(--bad); color: #fff; }
+.tag.safety.partial { background: var(--warn); color: var(--bg); }
+.tag.safety.situation, .tag.safety.situationPart { background: var(--sunken); color: var(--warn); border: 1px solid var(--warn); }
+.safety-item { border-left: 3px solid var(--line); padding: 4px 0 4px 10px; margin-bottom: 10px; }
+.safety-item.warning { border-color: var(--bad); }
+.safety-item.partial { border-color: var(--warn); }
+.safety-item summary { cursor: pointer; }
+.safety-item p { margin: 6px 0; }
+
 @media (max-width: 900px) {
   .summary, .grid, .empty { grid-template-columns: minmax(0, 1fr); }
   .side { position: static; }

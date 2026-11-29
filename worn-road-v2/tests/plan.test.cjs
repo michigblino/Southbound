@@ -203,3 +203,50 @@ test('missing coordinates stay missing instead of becoming 0/0', () => {
   assert.equal(v.stops[0].lat, null);
   assert.equal(P.resolveStop(v.stops[0], places), null);
 });
+
+const safety = { fetchedAt: '2026-11-29T14:07:00Z', countries: {
+  CO: { level: 'partial', name: 'Kolumbien', updated: '2026-10-13', current: 'Vor Reisen in die Grenzgebiete zu Venezuela wird gewarnt.' },
+  VE: { level: 'warning', name: 'Venezuela', updated: '2026-10-13' },
+  PE: { level: 'none', name: 'Peru', updated: '2026-10-13' } } };
+
+test('overview variants carry regions, weeks and Claude’s estimate without stops', () => {
+  const r = P.parseAnswer('{"title":"A","idea":"x","estimate":[9000,12000],"safety":"ok","route":[{"region":"Patagonien","country":"ar","weeks":4,"highlights":["El Chaltén"]},{"region":""}]}');
+  assert.equal(r.length, 1);
+  assert.equal(r[0].stops.length, 0);
+  assert.deepEqual(r[0].route.map(x => [x.region, x.country, x.weeks]), [['Patagonien', 'AR', 4]]);
+  assert.deepEqual(r[0].estimate, [9000, 12000]);
+});
+
+test('prompt modes: overview asks for 3 lines without places, detail follows the idea, continue only new stops', () => {
+  const f = { ...form, days: 300 };
+  const o = P.buildPlanPrompt(f, { lang: 'de', mode: 'overview' });
+  assert.match(o, /Schlage DREI unterschiedliche Routen vor/);
+  assert.match(o, /Noch KEINE einzelnen Orte/);
+  const d = P.buildPlanPrompt(f, { lang: 'de', mode: 'detail', idea: { title: 'A', route: [{ region: 'Patagonien' }] } });
+  assert.match(d, /Arbeite die unten stehende Routenidee/);
+  assert.match(d, /"region":"Patagonien"/);
+  assert.match(d, /genau EINER Zeile/);
+  const c = P.buildPlanPrompt(f, { lang: 'de', mode: 'continue', idea: {}, done: [{ name: 'Lima', country: 'PE', nights: 3 }], doneNights: 3, remainingDays: 290 });
+  assert.match(c, /NUR den neuen Orten/);
+  assert.match(c, /1\. Lima \(PE\), 3/);
+});
+
+test('safety: warnings go into the prompt and into the check of a route', () => {
+  const sp = P.safetyPrompt(safety, 'de');
+  assert.equal(sp.lines[0].startsWith('VE Venezuela: Reisewarnung'), true);
+  assert.equal(sp.lines.length, 2);
+  assert.match(P.buildPlanPrompt(form, { lang: 'de', safety: sp }), /Aktuelle Sicherheitslage \(Auswärtiges Amt, Stand 2026-11-29\)/);
+  const v = P.cleanVariant({ title: 'V', stops: [
+    { name: 'Lima', country: 'PE', lat: -12.04, lon: -77.03, nights: 3 },
+    { name: 'Caracas', country: 'VE', lat: 10.5, lon: -66.9, nights: 3 } ] });
+  const safe = P.evaluate(v, form, places, { countries, lang: 'de' });
+  const e = P.evaluate(v, form, places, { countries, lang: 'de', safety });
+  assert.match(e.issues[0], /Reisewarnung des Auswärtigen Amts für Venezuela/);
+  assert.ok(e.score <= safe.score - 25);
+  assert.deepEqual(e.safety.map(x => x.cc), ['VE']);
+});
+
+test('continuation answers: stops only, also when cut off', () => {
+  assert.deepEqual(P.parseStopsAnswer('{"stops":[{"name":"Puno","country":"PE","nights":2}]}').map(s => s.name), ['Puno']);
+  assert.deepEqual(P.parseStopsAnswer('{"stops":[{"name":"Puno","country":"PE","nights":2},{"name":"La P').map(s => s.name), ['Puno']);
+});

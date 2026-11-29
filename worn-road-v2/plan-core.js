@@ -53,10 +53,14 @@
     const interests = (form.interests || []).filter(i => INTERESTS.includes(i)).map(i => INTEREST_WORDS[lang][i]);
     const perDay = dailyBudget(form);
     const sp = stopPlan(form);
-    const nWord = L({ de: ['EINE', 'ZWEI', 'DREI'], en: ['ONE', 'TWO', 'THREE'] })[sp.variants - 1];
-    lines.push(L({
-      de: 'Du planst Rundreisen für eine Reiseplaner-App. Schlage ' + nWord + ' ' + (sp.variants > 1 ? 'unterschiedliche Routen' : 'durchdachte Route') + ' vor, die genau zu diesen Wünschen passen. Eine feste Rechenlogik der App prüft danach Daten, Transfers und Kosten. Erfinde keine Orte und keine Verbindungen.',
-      en: 'You plan multi-stop trips for a travel planning app. Propose ' + nWord + ' ' + (sp.variants > 1 ? 'different routes' : 'well-considered route') + ' that fit these wishes exactly. The app’s own calculation then checks dates, transfers and costs. Do not invent places or connections.'
+    const mode = o.mode || 'full';
+    const n = mode === 'overview' ? 3 : mode === 'full' ? sp.variants : 1;
+    const nWord = L({ de: ['EINE', 'ZWEI', 'DREI'], en: ['ONE', 'TWO', 'THREE'] })[n - 1];
+    if (mode === 'detail') lines.push(L({ de: 'Du planst Rundreisen für eine Reiseplaner-App. Arbeite die unten stehende Routenidee als konkrete Route mit Orten aus, passend zu diesen Wünschen. Eine feste Rechenlogik der App prüft danach Daten, Transfers und Kosten. Erfinde keine Orte und keine Verbindungen.', en: 'You plan multi-stop trips for a travel planning app. Work out the route idea below as a concrete route with places, fitting these wishes. The app’s own calculation then checks dates, transfers and costs. Do not invent places or connections.' }));
+    else if (mode === 'continue') lines.push(L({ de: 'Du planst Rundreisen für eine Reiseplaner-App. Eine Route ist schon teilweise ausgearbeitet. Setze sie bis zum Ende fort, passend zu diesen Wünschen. Erfinde keine Orte und keine Verbindungen.', en: 'You plan multi-stop trips for a travel planning app. A route is already partly worked out. Continue it to the end, fitting these wishes. Do not invent places or connections.' }));
+    else lines.push(L({
+      de: 'Du planst Rundreisen für eine Reiseplaner-App. Schlage ' + nWord + ' ' + (n > 1 ? 'unterschiedliche Routen' : 'durchdachte Route') + ' vor, die genau zu diesen Wünschen passen' + (mode === 'overview' ? ', zunächst als kurzen Überblick ohne einzelne Orte' : '') + '. Eine feste Rechenlogik der App prüft danach Daten, Transfers und Kosten. Erfinde keine Orte und keine Verbindungen.',
+      en: 'You plan multi-stop trips for a travel planning app. Propose ' + nWord + ' ' + (n > 1 ? 'different routes' : 'well-considered route') + ' that fit these wishes exactly' + (mode === 'overview' ? ', first as a short overview without individual places' : '') + '. The app’s own calculation then checks dates, transfers and costs. Do not invent places or connections.'
     }));
     lines.push('');
     lines.push(L({ de: 'Heute ist ', en: 'Today is ' }) + (o.today || '') + '.');
@@ -92,23 +96,57 @@
       lines.push(L({ de: 'Behalte diese Orte, solange nichts dagegen spricht. Du darfst Reihenfolge und Nächte ändern, Orte ergänzen und begründet streichen. Feste Ankunftstage bleiben.', en: 'Keep these places unless there is a good reason not to. You may change order and nights, add places and drop places with a reason. Fixed arrival days stay.' }));
       for (const s of o.current.slice(0, 60)) lines.push(`- ${str(s.name, 120)} (${s.cc || '?'}), ${s.nights} ${L({ de: 'Nächte', en: 'nights' })}${s.fixedArrival ? L({ de: ', fest ab ', en: ', fixed from ' }) + s.fixedArrival : ''}`);
     }
+    if (o.safety && o.safety.lines && o.safety.lines.length) {
+      lines.push('');
+      lines.push(L({ de: `## Aktuelle Sicherheitslage (Auswärtiges Amt, Stand ${o.safety.date})`, en: `## Current safety situation (German Federal Foreign Office, as of ${o.safety.date})` }));
+      lines.push(L({ de: 'Plane keine Orte in Ländern mit Reisewarnung. Bei Teilreisewarnungen meide die genannten Gebiete und Grenzregionen. Nenne Relevantes kurz in "risks" bzw. "safety". Länder ohne Eintrag haben keine Warnung, trotzdem gelten übliche Vorsicht und deine Kenntnis lokaler Risiken.', en: 'Do not plan places in countries under a travel warning. For partial travel warnings, avoid the named areas and border regions. Mention what matters briefly in "risks" or "safety". Countries not listed have no warning; usual caution and your knowledge of local risks still apply.' }));
+      for (const l of o.safety.lines) lines.push('- ' + l);
+    }
     lines.push('');
     lines.push(L({ de: '## So soll die Route sein', en: '## What a good route looks like' }));
+    const differ = n > 1
+      ? L({ de: '- Die Varianten sollen sich deutlich unterscheiden, z. B. „Günstig“, „Ausgewogen“ und eine Variante, die die Interessen am stärksten bedient.', en: '- The variants must differ clearly, e.g. “Budget”, “Balanced” and one that leans hardest into the interests.' })
+      : mode === 'full' ? L({ de: '- Eine einzige, durchdachte Route; sie soll günstig und ausgewogen sein und die Interessen gut bedienen.', en: '- One single, well-considered route that is affordable, balanced and serves the interests well.' }) : '';
     lines.push(L({
-      de: '- Klima: Jeder Ort zu einer guten Zeit besuchen. Regenzeit, Monsun, Wirbelsturmsaison, große Hitze oder Kälte und Höhenlagen ohne Akklimatisierung meiden oder klar benennen.\n- Events: Feste und Saisonhighlights, die in die Reisezeit fallen, einplanen und mit Datum nennen.\n- Möglichst viel sehen, aber ohne Hetze: wenig Hin und Her, logische Reihenfolge, Transfers tagsüber wenn möglich.\n' + (sp.variants > 1 ? '- Die Varianten sollen sich deutlich unterscheiden, z. B. „Günstig“, „Ausgewogen“ und eine Variante, die die Interessen am stärksten bedient.' : '- Eine einzige, durchdachte Route; sie soll günstig und ausgewogen sein und die Interessen gut bedienen.') + '\n- Sicherheitslage: Gebiete mit ernsten Reisewarnungen meiden. Dein Wissen kann veraltet sein, nenne das bei unsicheren Gegenden.',
-      en: '- Climate: visit each place at a good time. Avoid or clearly flag rainy season, monsoon, hurricane season, extreme heat or cold, and altitude without acclimatisation.\n- Events: include festivals and seasonal highlights that fall within the trip, with dates.\n- See as much as possible without rushing: little backtracking, logical order, daytime transfers where possible.\n' + (sp.variants > 1 ? '- The variants must differ clearly, e.g. “Budget”, “Balanced” and one that leans hardest into the interests.' : '- One single, well-considered route that is affordable, balanced and serves the interests well.') + '\n- Safety: avoid areas under serious travel warnings. Your knowledge may be out of date; say so for uncertain areas.'
-    }));
+      de: '- Klima: Jeden Ort zu einer guten Zeit besuchen. Regenzeit, Monsun, Wirbelsturmsaison, große Hitze oder Kälte und Höhenlagen ohne Akklimatisierung meiden oder klar benennen.\n- Events: Feste und Saisonhighlights, die in die Reisezeit fallen, einplanen und mit Datum nennen.\n- Möglichst viel sehen, aber ohne Hetze: wenig Hin und Her, logische Reihenfolge, Transfers tagsüber wenn möglich.\n- Sicherheit: aktuelle Lage beachten (siehe oben, falls angegeben). Dein eigenes Wissen kann veraltet sein; nenne das bei unsicheren Gegenden.',
+      en: '- Climate: visit each place at a good time. Avoid or clearly flag rainy season, monsoon, hurricane season, extreme heat or cold, and altitude without acclimatisation.\n- Events: include festivals and seasonal highlights that fall within the trip, with dates.\n- See as much as possible without rushing: little backtracking, logical order, daytime transfers where possible.\n- Safety: respect the current situation (see above, if given). Your own knowledge may be out of date; say so for uncertain areas.'
+    }) + (differ ? '\n' + differ : ''));
     lines.push('');
     lines.push(L({ de: '## Antwortformat', en: '## Reply format' }));
-    lines.push(L({
-      de: 'Schreib jede Variante als EIN JSON-Objekt auf EINER eigenen Zeile (JSON Lines): ' + sp.variants + (sp.variants === 1 ? ' Zeile' : ' Zeilen') + ', sonst nichts, kein Array drumherum, kein Markdown. Halte die Texte sehr knapp (Deutsch). Beispielzeile:',
-      en: 'Write each variant as ONE JSON object on ONE line of its own (JSON Lines): ' + sp.variants + (sp.variants === 1 ? ' line' : ' lines') + ', nothing else, no surrounding array, no Markdown. Keep texts very short (English). Example line:'
-    }));
-    lines.push('{"title":"…","idea":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","why":"' + L({ de: 'ein bis zwei Sätze', en: 'one or two sentences' }) + '","transport":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","risks":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","stops":[{"name":"Cusco","country":"PE","lat":-13.53,"lon":-71.97,"nights":4,"offbeat":false,"climate":"' + L({ de: 'trocken, 5–19 °C', en: 'dry, 5–19 °C' }) + '","climateFit":4,"event":"","fixedDate":null,"transfer":{"mode":"bus","how":"' + L({ de: 'Nachtbus ab Lima', en: 'night bus from Lima' }) + '","h":22,"eur":[35,60]},"cost":{"bed":[12,20],"food":[10,16],"local":[5,10],"extras":[["Machu Picchu",160]]},"volunteer":null}]}');
-    lines.push(L({
-      de: 'Regeln: "title", "idea", "why", "transport", "risks" zuerst, dann "stops". "country" ist der ISO-3166-Ländercode mit zwei Buchstaben. "name" ist der gängige Ortsname (für Nationalparks oder Regionen der nächste Ort, in dem man übernachtet). "lat"/"lon" in Dezimalgrad mit zwei Nachkommastellen. "nights" ganze Zahl. "offbeat" true für Orte abseits der Touristenpfade. "climate" höchstens vier Wörter. "climateFit" 1 (schlecht) bis 5 (ideal) für die Reisezeit. "event" leer oder Name und Datum. "fixedDate" nur bei festen Terminen als JJJJ-MM-TT. Etwa ' + sp.min + '–' + sp.max + ' Stopps pro Variante (Richtwert aus Dauer und Tempo, im Schnitt rund ' + sp.avgNights + ' Nächte pro Ort; weite Strecken eher weniger, dichtes Reisenetz eher mehr), in Reisereihenfolge. "transfer": wie man vom vorherigen Ort hierher kommt (beim ersten Ort null): "mode" bus, train, flight, ferry, car oder none, "how" Anbieter oder Strecke in wenigen Wörtern, "h" Stunden Tür zu Tür, "eur" [von, bis] pro Person. "cost": realistische Preise pro Person in EUR für diesen Ort, den Unterkunftsstil und den Reisemonat (Hochsaison, Feiertage und Events einrechnen): "bed" Unterkunft pro Nacht (bei mehreren Reisenden der Anteil am Zimmer), "food" Essen pro Tag, "local" Nahverkehr und kleine Ausgaben pro Tag, "extras" größere einmalige Ausgaben dort (Eintritte, Touren, Permits) als [Name, EUR]. "volunteer" nur bei einer Volunteering-Station, sonst null: {"kind":"Hostel","h":20,"meals":false,"note":"kurz"}.',
-      en: 'Rules: "title", "idea", "why", "transport", "risks" first, then "stops". "country" is the two-letter ISO 3166 code. "name" is the common place name (for national parks or regions, the nearest place you sleep in). "lat"/"lon" in decimal degrees with two decimals. "nights" a whole number. "offbeat" true for places off the tourist trail. "climate" at most four words. "climateFit" 1 (poor) to 5 (ideal) for the travel dates. "event" empty or name and date. "fixedDate" only for fixed dates, as YYYY-MM-DD. About ' + sp.min + '–' + sp.max + ' stops per variant (a guide from length and pace, around ' + sp.avgNights + ' nights per place on average; fewer for long distances, more for a dense network), in travel order. "transfer": how to get here from the previous place (null for the first): "mode" bus, train, flight, ferry, car or none, "how" operator or route in a few words, "h" door-to-door hours, "eur" [from, to] per person. "cost": realistic prices per person in EUR for this place, accommodation style and month (include high season, holidays and events): "bed" accommodation per night (for several travelers their share of the room), "food" food per day, "local" local transport and small spending per day, "extras" bigger one-off costs there (entry fees, tours, permits) as [name, EUR]. "volunteer" only for a volunteering stay, otherwise null: {"kind":"Hostel","h":20,"meals":false,"note":"short"}.'
-    }));
+    const stopExample = '{"name":"Cusco","country":"PE","lat":-13.53,"lon":-71.97,"nights":4,"offbeat":false,"climate":"' + L({ de: 'trocken, 5–19 °C', en: 'dry, 5–19 °C' }) + '","climateFit":4,"event":"","fixedDate":null,"transfer":{"mode":"bus","how":"' + L({ de: 'Nachtbus ab Lima', en: 'night bus from Lima' }) + '","h":22,"eur":[35,60]},"cost":{"bed":[12,20],"food":[10,16],"local":[5,10],"extras":[["Machu Picchu",160]]},"volunteer":null}';
+    const stopRules = L({
+      de: '"country" ist der ISO-3166-Ländercode mit zwei Buchstaben. "name" ist der gängige Ortsname (für Nationalparks oder Regionen der nächste Ort, in dem man übernachtet). "lat"/"lon" in Dezimalgrad mit zwei Nachkommastellen. "nights" ganze Zahl. "offbeat" true für Orte abseits der Touristenpfade. "climate" höchstens vier Wörter. "climateFit" 1 (schlecht) bis 5 (ideal) für die Reisezeit. "event" leer oder Name und Datum. "fixedDate" nur bei festen Terminen als JJJJ-MM-TT. "transfer": wie man vom vorherigen Ort hierher kommt (beim ersten Ort null): "mode" bus, train, flight, ferry, car oder none, "how" Anbieter oder Strecke in wenigen Wörtern, "h" Stunden Tür zu Tür, "eur" [von, bis] pro Person. "cost": realistische Preise pro Person in EUR für diesen Ort, den Unterkunftsstil und den Reisemonat (Hochsaison, Feiertage und Events einrechnen): "bed" Unterkunft pro Nacht (bei mehreren Reisenden der Anteil am Zimmer), "food" Essen pro Tag, "local" Nahverkehr und kleine Ausgaben pro Tag, "extras" größere einmalige Ausgaben dort (Eintritte, Touren, Permits) als [Name, EUR]. "volunteer" nur bei einer Volunteering-Station, sonst null: {"kind":"Hostel","h":20,"meals":false,"note":"kurz"}.',
+      en: '"country" is the two-letter ISO 3166 code. "name" is the common place name (for national parks or regions, the nearest place you sleep in). "lat"/"lon" in decimal degrees with two decimals. "nights" a whole number. "offbeat" true for places off the tourist trail. "climate" at most four words. "climateFit" 1 (poor) to 5 (ideal) for the travel dates. "event" empty or name and date. "fixedDate" only for fixed dates, as YYYY-MM-DD. "transfer": how to get here from the previous place (null for the first): "mode" bus, train, flight, ferry, car or none, "how" operator or route in a few words, "h" door-to-door hours, "eur" [from, to] per person. "cost": realistic prices per person in EUR for this place, accommodation style and month (include high season, holidays and events): "bed" accommodation per night (for several travelers their share of the room), "food" food per day, "local" local transport and small spending per day, "extras" bigger one-off costs there (entry fees, tours, permits) as [name, EUR]. "volunteer" only for a volunteering stay, otherwise null: {"kind":"Hostel","h":20,"meals":false,"note":"short"}.'
+    });
+    const range = L({ de: `Etwa ${sp.min}–${sp.max} Stopps (Richtwert aus Dauer und Tempo, im Schnitt rund ${sp.avgNights} Nächte pro Ort; weite Strecken eher weniger, dichtes Reisenetz eher mehr), in Reisereihenfolge.`, en: `About ${sp.min}–${sp.max} stops (a guide from length and pace, around ${sp.avgNights} nights per place on average; fewer for long distances, more for a dense network), in travel order.` });
+    const head5 = '{"title":"…","idea":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","why":"' + L({ de: 'ein bis zwei Sätze', en: 'one or two sentences' }) + '","transport":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","risks":"' + L({ de: 'ein Satz, auch zur Sicherheit', en: 'one sentence, safety included' }) + '",';
+    if (mode === 'overview') {
+      lines.push(L({ de: 'Schreib jede Variante als EIN JSON-Objekt auf EINER eigenen Zeile (JSON Lines): 3 Zeilen, sonst nichts, kein Markdown. Noch KEINE einzelnen Orte, nur der grobe Verlauf. Texte sehr knapp (Deutsch). Beispielzeile:', en: 'Write each variant as ONE JSON object on ONE line of its own (JSON Lines): 3 lines, nothing else, no Markdown. NO individual places yet, only the rough course. Very short texts (English). Example line:' }));
+      lines.push(head5 + '"climate":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","safety":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","volunteer":"' + L({ de: 'leer oder ein Satz', en: 'empty or one sentence' }) + '","estimate":[9000,12000],"route":[{"region":"Patagonien","country":"AR","weeks":4,"highlights":["El Chaltén","Perito Moreno"]}]}');
+      lines.push(L({ de: '"route": die Regionen in Reisereihenfolge mit Wochen (Summe = Reisedauer) und 2–4 Highlights je Region; "country" ISO-Code mit zwei Buchstaben. "estimate": grobe Gesamtkosten in EUR für alle Reisenden vor Ort inklusive Transfers, ohne An- und Rückreise.', en: '"route": the regions in travel order with weeks (sum = trip length) and 2–4 highlights per region; "country" two-letter ISO code. "estimate": rough total cost in EUR for all travelers on the ground including transfers, excluding getting there and back.' }));
+    } else if (mode === 'detail') {
+      lines.push(L({ de: '## Routenidee', en: '## Route idea' }));
+      lines.push(JSON.stringify(o.idea || {}));
+      lines.push(L({ de: 'Folge Verlauf, Regionen und Wochen dieser Idee. Antworte mit genau EINER Zeile: einem JSON-Objekt, sonst nichts, kein Markdown. Texte sehr knapp (Deutsch). Form:', en: 'Follow the course, regions and weeks of this idea. Reply with exactly ONE line: one JSON object, nothing else, no Markdown. Very short texts (English). Shape:' }));
+      lines.push(head5 + '"stops":[' + stopExample + ']}');
+      lines.push(L({ de: 'Regeln: ', en: 'Rules: ' }) + range + ' ' + stopRules);
+    } else if (mode === 'continue') {
+      const done = o.done || [];
+      lines.push(L({ de: '## Routenidee', en: '## Route idea' }));
+      lines.push(JSON.stringify(o.idea || {}));
+      lines.push(L({ de: `## Schon fertig (${done.length} Orte, ${o.doneNights || 0} Nächte)`, en: `## Already done (${done.length} places, ${o.doneNights || 0} nights)` }));
+      lines.push(done.map((d, i) => `${i + 1}. ${d.name} (${d.country || '?'}), ${d.nights}`).join('; '));
+      lines.push(L({ de: `Setze die Route ab dem letzten Ort fort bis zum Ende der Reise (noch etwa ${o.remainingDays || '?'} Tage). Antworte mit genau EINER Zeile: {"stops":[…]} mit NUR den neuen Orten, sonst nichts. Form eines Orts:`, en: `Continue the route from the last place to the end of the trip (about ${o.remainingDays || '?'} days left). Reply with exactly ONE line: {"stops":[…]} with ONLY the new places, nothing else. Shape of one place:` }));
+      lines.push(stopExample);
+      lines.push(L({ de: 'Regeln: ', en: 'Rules: ' }) + stopRules);
+    } else {
+      lines.push(L({
+        de: 'Schreib jede Variante als EIN JSON-Objekt auf EINER eigenen Zeile (JSON Lines): ' + n + (n === 1 ? ' Zeile' : ' Zeilen') + ', sonst nichts, kein Array drumherum, kein Markdown. Halte die Texte sehr knapp (Deutsch). Beispielzeile:',
+        en: 'Write each variant as ONE JSON object on ONE line of its own (JSON Lines): ' + n + (n === 1 ? ' line' : ' lines') + ', nothing else, no surrounding array, no Markdown. Keep texts very short (English). Example line:'
+      }));
+      lines.push(head5 + '"stops":[' + stopExample + ']}');
+      lines.push(L({ de: 'Regeln: "title", "idea", "why", "transport", "risks" zuerst, dann "stops". ', en: 'Rules: "title", "idea", "why", "transport", "risks" first, then "stops". ' }) + range.replace(L({ de: 'Etwa', en: 'About' }), L({ de: 'Etwa', en: 'About' })).replace(/Stopps \(/, 'Stopps pro Variante (').replace(/stops \(/, 'stops per variant (') + ' ' + stopRules);
+    }
     return lines.join('\n');
   }
 
@@ -168,8 +206,17 @@
   function cleanVariant(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const stops = (Array.isArray(raw.stops) ? raw.stops : []).slice(0, 90).map(cleanStop).filter(Boolean);
-    if (!stops.length) return null;
-    return { title: str(raw.title, 80) || '–', idea: str(raw.idea, 240), why: str(raw.why, 700), transport: str(raw.transport, 500), risks: str(raw.risks, 500), stops };
+    const route = (Array.isArray(raw.route) ? raw.route : []).slice(0, 30).map(r => {
+      if (!r || typeof r !== 'object' || !str(r.region, 80)) return null;
+      const cc = typeof r.country === 'string' && /^[A-Za-z]{2}$/.test(r.country.trim()) ? r.country.trim().toUpperCase() : '';
+      return { region: str(r.region, 80), country: cc, weeks: Math.max(0, Math.round((Number(r.weeks) || 0) * 2) / 2), highlights: (Array.isArray(r.highlights) ? r.highlights : []).slice(0, 5).map(h => str(h, 60)).filter(Boolean) };
+    }).filter(Boolean);
+    if (!stops.length && !route.length) return null;
+    return {
+      title: str(raw.title, 80) || '–', idea: str(raw.idea, 240), why: str(raw.why, 700), transport: str(raw.transport, 500), risks: str(raw.risks, 500),
+      climate: str(raw.climate, 300), safetyNote: str(raw.safety, 400), volunteerNote: typeof raw.volunteer === 'string' ? str(raw.volunteer, 300) : '',
+      estimate: pairOf(raw.estimate), route, stops
+    };
   }
   function cleanVariants(raw) {
     const list = raw && Array.isArray(raw.variants) ? raw.variants : Array.isArray(raw) ? raw : raw && raw.variant ? [raw.variant] : [];
@@ -260,7 +307,7 @@
     const late = sch.notes.filter(n => n.type === 'late');
     penalty += Math.min(15, late.length * 8);
     penalty += Math.min(10, unresolved.length * 5);
-    const score = Math.max(0, parts.budget + parts.climate + parts.experience + parts.pace - penalty);
+    const scoreAt = () => Math.max(0, parts.budget + parts.climate + parts.experience + parts.pace - penalty);
     const lang = o.lang === 'en' ? 'en' : 'de';
     const eur = n => Math.round(n).toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB') + ' EUR';
     const issues = [];
@@ -278,9 +325,17 @@
     if (tooLong.length) issues.push(D ? `Volunteering mit mehr als ${maxH} Stunden pro Woche: ${tooLong.join(', ')}.` : `Volunteering above ${maxH} hours per week: ${tooLong.join(', ')}.`);
     const rejected = sch.items.filter(it => it.leg && it.leg.aiRejected).length + b.perStop.filter(p => p.aiRejected).length;
     if (rejected) issues.push(D ? `${rejected} Preis- oder Zeitangaben von Claude waren unplausibel; dort rechnet die App mit ihrem eigenen Modell.` : `${rejected} price or time figures from Claude were implausible; the app uses its own model there.`);
+    const safetyHits = safetyFor(trip.stops.map(s => s.place.cc), o.safety);
+    const SW = SAFETY_WORDS[lang];
+    for (const h of safetyHits) {
+      if (h.level === 'warning') { issues.unshift(D ? `${SW.warning} des Auswärtigen Amts für ${h.name} (Stand ${h.updated}). Diese Route führt in ein Land, vor dessen Bereisung gewarnt wird.` : `German Foreign Office ${SW.warning} for ${h.name} (as of ${h.updated}). This route enters a country with a travel warning.`); penalty += 30; }
+      else if (h.level === 'partial') { issues.push(D ? `${SW.partial} für ${h.name} (Stand ${h.updated}): prüfen, ob Orte der Route in den betroffenen Gebieten liegen.` : `${SW.partial} for ${h.name} (as of ${h.updated}): check whether places on the route are in the affected areas.`); penalty += 4; }
+      else { issues.push(D ? `${SW[h.level]} für ${h.name} (Stand ${h.updated}).` : `${SW[h.level]} for ${h.name} (as of ${h.updated}).`); penalty += 2; }
+    }
     const lowClimate = variant.stops.filter(s => s.climateFit !== null && s.climateFit <= 2).map(s => s.name);
     if (lowClimate.length) issues.push(D ? `Schlechte Reisezeit laut Vorschlag: ${lowClimate.join(', ')}.` : `Poor time to visit according to the proposal: ${lowClimate.join(', ')}.`);
-    return { map, volunteerStops: vol.length, volunteerSavings: b.volunteerSavings, aiLegs: sch.items.filter(it => it.leg && it.leg.source === 'ai').length, trip, budget: b, days, requested, transferHours: Math.round(transferHours), hoursPerWeek: Math.round(hoursPerWeek), flights, climate, offbeatShare, fit, score, parts, penalty, issues, unresolved };
+    const score = scoreAt();
+    return { safety: safetyHits, map, volunteerStops: vol.length, volunteerSavings: b.volunteerSavings, aiLegs: sch.items.filter(it => it.leg && it.leg.source === 'ai').length, trip, budget: b, days, requested, transferHours: Math.round(transferHours), hoursPerWeek: Math.round(hoursPerWeek), flights, climate, offbeatShare, fit, score, parts, penalty, issues, unresolved };
   }
 
   /** JSON.parse that forgives what language models typically get wrong: comments, trailing commas, NaN, smart quotes around keys. */
@@ -334,7 +389,7 @@
       else if (v && typeof v === 'object') {
         if (Array.isArray(v.variants)) out.push(...collectVariants(v.variants));
         else if (v.variant) out.push(...collectVariants([v.variant]));
-        else if (Array.isArray(v.stops)) { const c = cleanVariant(v); if (c) out.push(c); }
+        else if (Array.isArray(v.stops) || Array.isArray(v.route)) { const c = cleanVariant(v); if (c) out.push(c); }
       }
     }
     return out;
@@ -454,6 +509,44 @@
     ].join('\n');
   }
 
+  // ---------- safety (German Federal Foreign Office open data) ----------
+  const SAFETY_WORDS = {
+    de: { warning: 'Reisewarnung', partial: 'Teilreisewarnung', situation: 'Sicherheitshinweis', situationPart: 'regionaler Sicherheitshinweis' },
+    en: { warning: 'travel warning', partial: 'partial travel warning', situation: 'safety notice', situationPart: 'regional safety notice' }
+  };
+  const SAFETY_RANK = { warning: 3, partial: 2, situation: 1, situationPart: 1, none: 0 };
+  /** Compact lines for the prompt: every country with a warning or notice, with the first words of the current advice. */
+  function safetyPrompt(safety, lang) {
+    if (!safety || !safety.countries) return null;
+    const words = SAFETY_WORDS[lang === 'en' ? 'en' : 'de'];
+    const lines = Object.entries(safety.countries)
+      .filter(([, c]) => c && c.level && c.level !== 'none')
+      .sort((a, b) => SAFETY_RANK[b[1].level] - SAFETY_RANK[a[1].level])
+      .map(([cc, c]) => `${cc} ${c.name}: ${words[c.level]}${c.level === 'warning' ? '' : '. ' + str(c.current || c.security || '', 200)}`);
+    return { date: String(safety.fetchedAt || '').slice(0, 10), lines };
+  }
+  /** Countries of a set of stops or regions that carry a warning or notice. */
+  function safetyFor(ccs, safety) {
+    const out = [];
+    if (!safety || !safety.countries) return out;
+    for (const cc of [...new Set(ccs.filter(Boolean))]) {
+      const c = safety.countries[cc];
+      if (c && c.level && c.level !== 'none') out.push({ cc, ...c });
+    }
+    return out.sort((a, b) => SAFETY_RANK[b.level] - SAFETY_RANK[a.level]);
+  }
+  /** Stops of a continuation answer: {"stops": [...]} or a bare list. */
+  function parseStopsAnswer(text) {
+    const top = scanJson(text);
+    for (const v of top.values) {
+      const list = Array.isArray(v) ? v : v && Array.isArray(v.stops) ? v.stops : null;
+      if (list) return list.map(cleanStop).filter(Boolean);
+    }
+    const t = top.tail;
+    if (t) return partialVariant(t).stops;
+    return [];
+  }
+
   /** How many stops make sense: from length, pace and volunteering. Long trips mean slower travel, so more nights per place. */
   function stopPlan(form) {
     const days = int(form.days, 1, 730) || 30;
@@ -471,7 +564,7 @@
     return { min, max, variants, avgNights: Math.round(avg * 10) / 10 };
   }
 
-  const api = { parseLoose, buildRepairPrompt, scanJson, collectVariants, stopPlan, volunteerAdvice, PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, cleanCost, cleanTransfer, buildCostPrompt, parseCostAnswer, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
+  const api = { safetyPrompt, safetyFor, parseStopsAnswer, SAFETY_WORDS, parseLoose, buildRepairPrompt, scanJson, collectVariants, stopPlan, volunteerAdvice, PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, cleanCost, cleanTransfer, buildCostPrompt, parseCostAnswer, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
   g.WornPlan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

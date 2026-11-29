@@ -80,7 +80,7 @@
     if (ui.view === 'plan') { app.innerHTML = planView(); return; }
     if (!t) { app.innerHTML = emptyView(); return; }
     const b = C.budget(t, ctx());
-    app.innerHTML = summaryView(t, b) + `<div class="grid"><section id="route" aria-labelledby="route-h">${routeView(t, b)}</section><aside class="side"><section aria-label="Map">${mapView(t, b)}</section><section id="budget" aria-labelledby="budget-h">${budgetView(t, b)}</section></aside></div><section id="trip" aria-labelledby="trip-h" style="padding-bottom:32px">${tripView(t)}</section>`;
+    app.innerHTML = summaryView(t, b) + `<div class="grid"><section id="route" aria-labelledby="route-h">${routeView(t, b)}</section><aside class="side"><section aria-label="Map">${mapView(t, b)}</section><section id="safety" aria-labelledby="safety-h">${safetyPanel(t)}</section><section id="budget" aria-labelledby="budget-h">${budgetView(t, b)}</section></aside></div><section id="trip" aria-labelledby="trip-h" style="padding-bottom:32px">${tripView(t)}</section>`;
   }
 
   function renderChrome() {
@@ -161,7 +161,7 @@
     const ai = s.ai && cost.source === 'ai' ? `<div class="full small">${esc(T.aiBreakdown(range(s.ai.bed), range(s.ai.food), range(s.ai.local)))}${(s.ai.extras || []).length ? `<br>${esc(T.aiExtras)}: ${s.ai.extras.map(x => esc(x[0]) + ' ' + esc(money(x[1]))).join(', ')}` : ''}</div>` : '';
     return `<li class="stop${isEnd ? ' end' : ''}" id="s-${esc(id)}"><div class="post num" aria-hidden="true">${it.index + 1}</div>
       <div class="card"><div class="stop-head"><h3>${esc(s.place.name)}</h3><span class="cc">${esc(countryName(s.place.cc))}</span>
-      <span class="lvl" title="${esc(T.priceLevel)} ${it.level}/5">${dots(it.level)}</span>${s.place.aiCoords ? `<span class="tag" title="${esc(T.aiCoords)}">${esc(T.aiCoords)}</span>` : ''}${vol}</div>
+      <span class="lvl" title="${esc(T.priceLevel)} ${it.level}/5">${dots(it.level)}</span>${s.place.aiCoords ? `<span class="tag" title="${esc(T.aiCoords)}">${esc(T.aiCoords)}</span>` : ''}${vol}${stopSafety(s.place.cc)}</div>
       <div class="stop-line"><span class="dates">${dates}</span>
       <span class="stepper"><button type="button" data-action="nights" data-id="${esc(id)}" data-d="-1" aria-label="−1 ${esc(T.night)}">−</button><input id="n-${esc(id)}" type="number" min="0" max="365" value="${it.nights}" data-field="nights" data-id="${esc(id)}" aria-label="${esc(T.nights)}"><button type="button" data-action="nights" data-id="${esc(id)}" data-d="1" aria-label="+1 ${esc(T.night)}">+</button><span>${esc(it.nights === 1 ? T.night : T.nights)}</span></span>
       <span class="cost"><span class="money">${esc(range(cost.stay))}</span> ${tags.join('')}</span>
@@ -276,6 +276,28 @@
       <button class="btn" type="button" data-action="import">${esc(T.importTrip)}</button>
       ${ui.confirmDelete ? `<span>${esc(T.deleteConfirm)}</span><button class="btn danger" type="button" data-action="delete-yes">${esc(T.yesDelete)}</button><button class="btn" type="button" data-action="delete-no">${esc(T.cancel)}</button>` : `<button class="btn danger" type="button" data-action="delete">${esc(T.deleteTrip)}</button>`}
       </div></div>`;
+  }
+
+  // ---------- safety in the trip ----------
+  function stopSafety(cc) {
+    const h = P.safetyFor([cc], safetyData)[0];
+    return h ? `<a class="tag safety ${h.level}" href="#safety" title="${esc(T.safetySource(h.updated))}">${esc(T.safetyLevel[h.level])}</a>` : '';
+  }
+  function safetyPanel(t) {
+    if (!safetyData) return '';
+    const ccs = [...new Set(t.stops.map(s => s.place.cc).filter(Boolean))];
+    if (!ccs.length) return '';
+    const hits = P.safetyFor(ccs, safetyData);
+    const calm = ccs.filter(cc => !hits.some(h => h.cc === cc) && safetyData.countries[cc]);
+    const unknown = ccs.filter(cc => !safetyData.countries[cc]);
+    const item = h => `<details class="safety-item ${h.level}"${h.level === 'warning' ? ' open' : ''}><summary><b>${esc(countryName(h.cc))}</b> <span class="tag safety ${h.level}">${esc(T.safetyLevel[h.level])}</span> <span class="small muted">${esc(T.safetySource(h.updated))}</span></summary>
+      ${h.current ? `<p class="small"><b>${esc(T.safetyCurrent)}:</b> ${esc(h.current)}</p>` : ''}${h.security ? `<p class="small">${esc(h.security)}</p>` : ''}
+      <a class="small" href="${esc(h.url)}" target="_blank" rel="noopener">${esc(T.safetyMore)}</a></details>`;
+    return `<header><h2 id="safety-h">${esc(T.safetyTitle)}</h2><span class="small muted">${esc(T.safetySource(String(safetyData.fetchedAt || '').slice(0, 10)))}</span></header><div class="panel">
+      ${hits.length ? hits.map(item).join('') : `<p class="small" style="margin:0;color:var(--good)">${esc(T.safetyNone)}</p>`}
+      ${calm.length ? `<p class="small muted" style="margin:10px 0 0">${esc(T.safetyCalm)}: ${calm.map(cc => `<a href="${esc(safetyData.countries[cc].url)}" target="_blank" rel="noopener">${esc(countryName(cc))}</a>`).join(', ')}</p>` : ''}
+      ${unknown.length ? `<p class="small muted" style="margin:6px 0 0">${esc(T.safetyUnknown)}: ${unknown.map(cc => esc(countryName(cc))).join(', ')}</p>` : ''}
+      <p class="small muted" style="margin:10px 0 0">${esc(T.safetyDisclaimer)}</p></div>`;
   }
 
   // ---------- editing ----------
@@ -591,11 +613,11 @@
 
   // ---------- route proposals (stage 2) ----------
   const P = window.WornPlan;
-  const plan = { sample: null, checked: false, form: null, live: null, running: false, ctl: null, phase: '', error: '', variants: [], evals: [], basedOn: null, refining: -1, feedback: {} };
+  const plan = { open: {}, detailing: -1, detailWriting: null, mode: 'full', sample: null, checked: false, form: null, live: null, running: false, ctl: null, phase: '', error: '', variants: [], evals: [], basedOn: null, refining: -1, feedback: {} };
   try {
     const saved = JSON.parse(ls.get('twr2-plan') || 'null');
     if (saved && saved.form && Array.isArray(saved.variants)) {
-      plan.form = saved.form; plan.variants = saved.variants.map(P.cleanVariant).filter(Boolean); plan.basedOn = saved.basedOn || null;
+      plan.form = saved.form; plan.variants = saved.variants.map(x => { const c = P.cleanVariant(x); return c ? { ...c, incomplete: !!x.incomplete } : null; }).filter(Boolean); plan.basedOn = saved.basedOn || null; plan.mode = saved.mode || 'full';
       // The page was closed while Claude was still writing: keep what was finished and say so.
       if (saved.partial) { plan.interrupted = { done: plan.variants.length, expected: saved.expected || 3 }; ui.view = 'plan'; }
     }
@@ -618,7 +640,7 @@
     }
     return f;
   }
-  function savePlan(partial) { ls.set('twr2-plan', JSON.stringify({ form: plan.form, variants: plan.variants, basedOn: plan.basedOn, partial: !!partial, expected: plan.expected || 3, at: new Date().toISOString() })); }
+  function savePlan(partial) { ls.set('twr2-plan', JSON.stringify({ mode: plan.mode, form: plan.form, variants: plan.variants, basedOn: plan.basedOn, partial: !!partial, expected: plan.expected || 3, at: new Date().toISOString() })); }
 
   // Keep the phone screen on while Claude works, so the device does not sleep and drop the request.
   let wakeLock = null, wantAwake = false;
@@ -634,8 +656,16 @@
   document.addEventListener('visibilitychange', () => { if (wantAwake && document.visibilityState === 'visible') keepAwake(true); });
   function reevaluate() {
     if (!plan.form || !plan.variants.length) { plan.evals = []; return; }
-    plan.evals = plan.variants.map(v => P.evaluate(v, formForCalc(), places, { countries, lang }));
+    plan.evals = plan.variants.map(v => (v.stops && v.stops.length ? P.evaluate(v, formForCalc(), places, { countries, lang, safety: safetyData }) : null));
   }
+  // Official travel and safety advice (German Federal Foreign Office), shipped with the page as data/safety.json.
+  let safetyData = null, safetyLoading = null;
+  function loadSafety() {
+    if (safetyData || safetyLoading) return safetyLoading || Promise.resolve(safetyData);
+    safetyLoading = fetch('data/safety.json').then(r => (r.ok ? r.json() : null)).then(d => { safetyData = d; return d; }).catch(() => { safetyLoading = null; return null; });
+    return safetyLoading;
+  }
+  const safetyLines = () => P.safetyPrompt(safetyData, lang);
   const formForCalc = () => ({ ...plan.form, days: Number(plan.form.days) || null, travelers: Number(plan.form.travelers) || 1 });
 
   function planView() {
@@ -685,16 +715,49 @@
     return `<div class="plan"><header class="plan-head"><div class="label">${esc(T.navPlan)}</div><h1>${esc(T.planTitle)}</h1><p class="muted">${esc(T.planIntro)}</p></header>${form}${results}</div>`;
   }
 
+  function safetyTags(ccs) {
+    return P.safetyFor(ccs, safetyData).map(h => `<span class="tag safety ${h.level}" title="${esc(T.safetySource(h.updated))}">${esc(countryName(h.cc))}: ${esc(T.safetyLevel[h.level])}</span>`).join(' ');
+  }
   function variantView(v, ev, i, disabled) {
     const letter = 'ABC'[i] || String(i + 1);
-    if (!ev) return `<article class="panel variant"><div class="v-head"><span class="v-letter">${letter}</span><h3>${esc(v.title)}</h3></div><p class="small muted">${esc(T.planChecking)}</p></article>`;
+    const open = !!plan.open[i];
+    const detailed = v.stops && v.stops.length > 0;
+    const ccs = detailed ? v.stops.map(s => s.country) : (v.route || []).map(r => r.country);
+    const weeks = (v.route || []).reduce((n, r) => n + (r.weeks || 0), 0);
+    const course = (v.route || []).length
+      ? v.route.map(r => `${r.region}${r.weeks ? ' (' + T.weeksShort(r.weeks) + ')' : ''}`).join(' → ')
+      : v.stops.slice(0, 8).map(s => s.name).join(' → ') + (v.stops.length > 8 ? ' → …' : '');
+    const head = ev
+      ? `<span class="pill ${ev.fit === 'none' ? 'no-target' : ev.fit}">${esc(T.fit[ev.fit])}</span> <span class="money"><b>${esc(range(ev.budget.total))}</b></span>${ev.days !== null ? ' · ' + esc(T.daysOf(ev.days, ev.requested)) : ''}`
+      : (v.estimate ? `<span class="money"><b>≈ ${esc(range(v.estimate))}</b></span> <span class="small muted">${esc(T.claudeEstimate)}</span>` : '') + (weeks ? ` · ${esc(T.weeksN(weeks))}` : '');
+    const summary = `<button class="v-toggle" type="button" data-action="toggle-variant" data-i="${i}" aria-expanded="${open}" aria-controls="variant-body-${i}">
+      <span class="v-head"><span class="v-letter">${letter}</span><span class="v-title">${esc(v.title)}</span>${ev ? `<span class="score"><b class="num">${ev.score}</b> ${esc(T.score)}</span>` : ''}<span class="v-chev" aria-hidden="true">${open ? '▴' : '▾'}</span></span>
+      ${v.idea ? `<span class="v-idea">${esc(v.idea)}</span>` : ''}
+      <span class="v-stats">${head}</span>
+      ${course ? `<span class="v-course small muted">${esc(course)}</span>` : ''}
+    </button>
+    ${safetyTags(ccs) ? `<div class="v-safety">${safetyTags(ccs)}</div>` : ''}`;
+    if (!open) return `<article class="panel variant" id="variant-${i}">${summary}</article>`;
+    let body;
+    if (!detailed) {
+      body = plan.detailing === i
+        ? `<div class="live" id="detail-live-${i}">${detailLiveHtml()}</div><button class="btn" type="button" data-action="plan-stop">${esc(T.stop)}</button>`
+        : `${v.why ? `<p class="small">${esc(v.why)}</p>` : ''}${v.climate ? `<p class="small"><b>${esc(T.climateLabel)}:</b> ${esc(v.climate)}</p>` : ''}${v.safetyNote ? `<p class="small"><b>${esc(T.safetyTitle)}:</b> ${esc(v.safetyNote)} <span class="muted">(${esc(T.claudeView)})</span></p>` : ''}${v.volunteerNote ? `<p class="small"><b>Volunteering:</b> ${esc(v.volunteerNote)}</p>` : ''}${v.risks ? `<p class="small"><b>${esc(T.risks)}:</b> ${esc(v.risks)}</p>` : ''}
+          ${(v.route || []).length ? `<ol class="v-route">${v.route.map(r => `<li><b>${esc(r.region)}</b> <span class="muted">${esc(countryName(r.country))}${r.weeks ? ' · ' + esc(T.weeksN(r.weeks)) : ''}</span>${r.highlights.length ? `<br><span class="small muted">${esc(r.highlights.join(', '))}</span>` : ''}</li>`).join('')}</ol>` : ''}
+          <div class="actions"><button class="btn primary" type="button" data-action="detail" data-i="${i}" ${plan.running || !plan.sample ? 'disabled' : ''}>${esc(T.detailGo)}</button>${plan.running ? `<span class="small muted">${esc(T.waitRunning)}</span>` : ''}</div>`;
+    } else {
+      body = variantDetail(v, ev, i, disabled);
+    }
+    return `<article class="panel variant open" id="variant-${i}">${summary}<div class="v-body" id="variant-body-${i}">${body}</div></article>`;
+  }
+
+  function variantDetail(v, ev, i, disabled) {
+    if (!ev) return `<p class="small muted">${esc(T.planChecking)}</p>`;
     const b = ev.budget;
     const unknownFixed = b.unknown.some(u => u.type === 'fixed');
     const stats = [
-      `<span class="money"><b>${esc(range(b.total))}</b></span>`,
-      ev.days !== null ? esc(T.daysOf(ev.days, ev.requested)) : '',
       esc(T.perWeek(ev.hoursPerWeek)), ev.flights ? esc(T.flightsN(ev.flights)) : '',
-      ev.climate !== null ? esc(T.climateAvg(ev.climate)) : '', esc(T.offbeatPct(ev.offbeatShare))
+      ev.climate !== null ? esc(T.climateAvg(ev.climate)) : '', esc(T.offbeatPct(ev.offbeatShare)), esc(plural(v.stops.length, T.place, T.places))
     ].filter(Boolean).join('<span aria-hidden="true"> · </span>');
     const stops = b.schedule.items.map((it, k) => {
       const s = v.stops[ev.map[k]] || {};
@@ -704,13 +767,13 @@
     }).join('');
     const issues = ev.issues.length ? `<div class="label">${esc(T.issuesTitle)}</div><ul class="missing small">${ev.issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p class="small" style="color:var(--good)">${esc(T.noIssues)}</p>`;
     const refining = plan.refining === i;
+    const continuing = plan.detailing === i;
     const fb = plan.feedback[i] || '';
-    return `<article class="panel variant" id="variant-${i}">
-      <div class="v-head"><span class="v-letter">${letter}</span><h3>${esc(v.title)}</h3><span class="score" title="${esc(T.scoreParts(ev.parts))}${ev.penalty ? ' · −' + ev.penalty : ''}"><b class="num">${ev.score}</b> ${esc(T.score)}</span></div>
-      ${v.idea ? `<p>${esc(v.idea)}</p>` : ''}
-      <div class="v-stats"><span class="pill ${ev.fit === 'none' ? 'no-target' : ev.fit}">${esc(T.fit[ev.fit])}</span> ${stats}</div>
+    const last = v.stops[v.stops.length - 1];
+    return `<div class="v-stats">${stats}</div>
       ${ev.volunteerStops ? `<p class="small" style="margin:2px 0 0">${esc(T.volSummary(ev.volunteerStops, range(ev.volunteerSavings)))}</p>` : ''}
       ${unknownFixed ? `<p class="small muted" style="margin:2px 0 0">${esc(T.withoutFixed)}</p>` : ''}
+      ${v.incomplete ? `<div class="note">${esc(T.detailIncomplete(last ? last.name : ''))}<div class="actions" style="margin-top:6px">${continuing ? `<span class="small" id="detail-live-${i}">${esc(T.continuing)}</span><button class="btn" type="button" data-action="plan-stop">${esc(T.stop)}</button>` : `<button class="btn primary" type="button" data-action="continue" data-i="${i}" ${plan.running || !plan.sample ? 'disabled' : ''}>${esc(T.continueGo)}</button>`}</div></div>` : ''}
       <div style="margin-top:10px">${mapView(ev.trip, b)}</div>
       <ol class="v-stops">${stops}</ol>
       ${v.why ? `<p class="small">${esc(v.why)}</p>` : ''}
@@ -721,8 +784,15 @@
       ${plan.basedOn && trips[plan.basedOn] ? `<button class="btn" type="button" data-action="apply-current" data-i="${i}" ${disabled}>${esc(T.applyCurrent)}</button>` : ''}</div>
       <div class="refine"><label class="sr" for="fb-${i}">${esc(T.refine)}</label><input id="fb-${i}" type="text" maxlength="600" data-pf="feedback" data-i="${i}" value="${esc(fb)}" placeholder="${esc(T.refinePh)}">
       <button class="btn" type="button" data-action="refine" data-i="${i}" ${disabled || (plan.sample ? '' : 'disabled')}>${esc(T.refine)}</button></div>
-      ${refining ? `<p class="small" id="refine-status" aria-live="polite">${esc(T.refining)}</p>${plan.running ? `<button class="btn" type="button" data-action="plan-stop">${esc(T.stop)}</button>` : ''}` : ''}
-    </article>`;
+      ${refining ? `<p class="small" id="refine-status" aria-live="polite">${esc(T.refining)}</p>${plan.running ? `<button class="btn" type="button" data-action="plan-stop">${esc(T.stop)}</button>` : ''}` : ''}`;
+  }
+
+  function detailLiveHtml() {
+    const w = plan.detailWriting;
+    const secs = plan.running && plan.startedAt ? Math.round((Date.now() - plan.startedAt) / 1000) : 0;
+    if (!w || !w.stops || !w.stops.length) return `<p class="small">${esc(T.detailThinking)} · ${secs} s</p>`;
+    const st = liveStops(w.stops);
+    return `<ol class="live-stops">${st.rows}</ol><p class="small">${esc(T.liveSoFar(range([st.lo, st.hi])))} · ${secs} s</p>`;
   }
 
   function perDayText(n) { return n === null ? '' : T.pf.perDay(n) + (n < 25 && plan.form && plan.form.volunteer === 'no' ? ' · ' + T.pf.tight : ''); }
@@ -764,6 +834,16 @@
     if (a === 'apply-current') { applyVariant(Number(el.dataset.i), 'current'); return true; }
     if (a === 'refine') { runRefine(Number(el.dataset.i)); return true; }
     if (a === 'cost-check') { runCostCheck(); return true; }
+    if (a === 'toggle-variant') {
+      const i = Number(el.dataset.i), v = plan.variants[i];
+      plan.open[i] = !plan.open[i];
+      // Opening an overview variant works it out right away, unless something else is running.
+      if (plan.open[i] && v && !(v.stops && v.stops.length) && !plan.running && plan.sample) { runDetail(i); return true; }
+      render();
+      return true;
+    }
+    if (a === 'detail') { runDetail(Number(el.dataset.i)); return true; }
+    if (a === 'continue') { runContinue(Number(el.dataset.i)); return true; }
     if (a === 'copy-raw') {
       const text = plan.lastRaw || '';
       const fallback = () => { const pre = document.getElementById('raw-answer'); if (pre) { const r = document.createRange(); r.selectNodeContents(pre); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); } toast(T.copyFallback); };
@@ -857,7 +937,8 @@
     const parts = [`<div class="live-step done"><div class="label">${esc(T.liveSentTitle)}</div><ul>${L.brief.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`];
     plan.variants.forEach((v, i) => {
       const ev = plan.evals[i];
-      const sum = ev ? T.liveChecked(v.stops.length, ev.days !== null ? T.daysOf(ev.days, ev.requested) : '', range(ev.budget.total), T.fit[ev.fit], T.perWeek(ev.hoursPerWeek), ev.issues.length) : T.planChecking;
+      const sum = ev ? T.liveChecked(v.stops.length, ev.days !== null ? T.daysOf(ev.days, ev.requested) : '', range(ev.budget.total), T.fit[ev.fit], T.perWeek(ev.hoursPerWeek), ev.issues.length)
+        : !(v.stops && v.stops.length) ? T.liveOverview((v.route || []).length, (v.route || []).reduce((n, r) => n + (r.weeks || 0), 0), v.estimate ? range(v.estimate) : '') : T.planChecking;
       parts.push(`<div class="live-step done"><div class="label">✓ ${esc(T.variantLabel)} ${'ABC'[i]} · ${esc(v.title)}</div><p>${esc(sum)}</p></div>`);
     });
     if (plan.running) {
@@ -880,6 +961,8 @@
       liveFrame = 0;
       const el = document.getElementById('plan-live');
       if (el) el.innerHTML = liveHtml();
+      const d = plan.detailing >= 0 && !(plan.variants[plan.detailing] || {}).incomplete ? document.getElementById('detail-live-' + plan.detailing) : null;
+      if (d) d.innerHTML = detailLiveHtml();
     });
   }
 
@@ -916,10 +999,15 @@
     if (!String(f.text || '').trim() && !String(f.where || '').trim() && !(f.useCurrent && active())) { plan.error = T.planNeedInput; render(); return; }
     const t = active();
     const current = f.useCurrent && t ? t.stops.map(s => ({ name: s.place.name, cc: s.place.cc, nights: s.nights, fixedArrival: s.fixedArrival })) : null;
-    const prompt = P.buildPlanPrompt(formForCalc(), { lang, today: new Date().toISOString().slice(0, 10), current });
-    const previous = { variants: plan.variants, evals: plan.evals, basedOn: plan.basedOn };
+    await loadSafety();
+    const sp = P.stopPlan(formForCalc());
+    // Long trips: first a short overview of three variants; places are worked out per variant on demand.
+    const mode = sp.max * 3 > 75 ? 'overview' : 'full';
+    const prompt = P.buildPlanPrompt(formForCalc(), { lang, today: new Date().toISOString().slice(0, 10), current, mode, safety: safetyLines() });
+    const previous = { variants: plan.variants, evals: plan.evals, basedOn: plan.basedOn, mode: plan.mode };
+    plan.mode = mode; plan.open = {};
     plan.running = true; plan.error = ''; plan.notice = ''; plan.lastRaw = ''; plan.interrupted = null; plan.phase = T.planThinking; plan.ctl = new AbortController();
-    plan.expected = P.stopPlan(formForCalc()).variants;
+    plan.expected = mode === 'overview' ? 3 : sp.variants;
     ls.set('twr2-plan-running', String(plan.expected));
     plan.variants = []; plan.evals = []; plan.feedback = {};
     plan.basedOn = current ? t.id : null;
@@ -970,7 +1058,8 @@
     const v = plan.variants[i], ev = plan.evals[i];
     if (!v || !ev || !plan.sample || plan.running) return;
     if (override) Object.assign(plan.form, override);
-    const prompt = P.buildRefinePrompt(formForCalc(), v, ev.issues, plan.feedback[i] || '', { lang, today: new Date().toISOString().slice(0, 10) });
+    await loadSafety();
+    const prompt = P.buildRefinePrompt(formForCalc(), v, ev.issues, plan.feedback[i] || '', { lang, today: new Date().toISOString().slice(0, 10), safety: safetyLines() });
     plan.running = true; plan.refining = i; plan.error = ''; plan.ctl = new AbortController();
     plan.phase = T.refining;
     startClock();
@@ -979,7 +1068,7 @@
       const { text, truncated } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false });
       const next = (await readOrRepair(text, truncated, plan.ctl.signal)).variants[0];
       await loadPlaces();
-      plan.variants[i] = next;
+      plan.variants[i] = { ...next, route: v.route, estimate: v.estimate, climate: next.climate || v.climate, safetyNote: next.safetyNote || v.safetyNote };
       plan.feedback[i] = '';
       reevaluate();
       savePlan();
@@ -991,6 +1080,78 @@
       render();
       const el = document.getElementById('variant-' + i);
       if (el) el.scrollIntoView({ block: 'start' });
+    }
+  }
+
+
+  // Work out one overview variant into places (long trips), streaming the places into its card.
+  async function runDetail(i) {
+    const v = plan.variants[i];
+    if (!v || plan.running || !plan.sample) return;
+    await loadSafety();
+    const idea = { title: v.title, idea: v.idea, route: v.route, estimate: v.estimate, volunteer: v.volunteerNote };
+    const prompt = P.buildPlanPrompt(formForCalc(), { lang, today: new Date().toISOString().slice(0, 10), mode: 'detail', idea, safety: safetyLines() });
+    Object.assign(plan, { running: true, detailing: i, detailWriting: null, error: '', notice: '', lastRaw: '', ctl: new AbortController(), phase: T.detailThinking });
+    plan.open[i] = true;
+    loadPlaces();
+    startClock();
+    render();
+    const onText = ({ text }) => {
+      const r = P.parseVariantLines(text);
+      plan.detailWriting = r.variants[0] || r.writing;
+      updateLive();
+    };
+    try {
+      const { text, truncated } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false, onText });
+      let next = P.parseAnswer(text)[0];
+      if (!next && truncated) { const w = P.parseVariantLines(text).writing; if (w && w.stops.length) next = { stops: w.stops }; }
+      if (!next) next = (await readOrRepair(text, truncated, plan.ctl.signal)).variants[0];
+      if (!next || !next.stops.length) throw { code: 'invalid_json', text };
+      await loadPlaces();
+      plan.variants[i] = { ...v, stops: next.stops, why: next.why || v.why, transport: next.transport || v.transport, risks: next.risks || v.risks, incomplete: !!truncated };
+      reevaluate();
+      savePlan();
+    } catch (e) {
+      plan.error = sampleMessage(e);
+      plan.lastRaw = e && e.text && e.code !== 'cancelled' ? String(e.text).slice(0, 4000) : '';
+    } finally {
+      stopClock();
+      Object.assign(plan, { running: false, detailing: -1, detailWriting: null, ctl: null, phase: '' });
+      render();
+    }
+  }
+
+  // A detailed route was cut off: ask for the remaining places only and append them.
+  async function runContinue(i) {
+    const v = plan.variants[i], ev = plan.evals[i];
+    if (!v || !v.stops.length || plan.running || !plan.sample) return;
+    await loadSafety();
+    const doneNights = v.stops.reduce((n, s) => n + (s.nights || 0), 0);
+    const requested = Number(plan.form.days) || 0;
+    const remainingDays = Math.max(1, requested - (ev && ev.days !== null ? ev.days : doneNights));
+    const idea = { title: v.title, idea: v.idea, route: v.route };
+    const prompt = P.buildPlanPrompt(formForCalc(), { lang, today: new Date().toISOString().slice(0, 10), mode: 'continue', idea, done: v.stops, doneNights, remainingDays, safety: safetyLines() });
+    Object.assign(plan, { running: true, detailing: i, error: '', ctl: new AbortController(), phase: T.continuing });
+    startClock();
+    render();
+    try {
+      const { text, truncated } = await plan.sample(prompt, { ...sampleOpts(), signal: plan.ctl.signal, cache: false });
+      const more = P.parseStopsAnswer(text);
+      if (!more.length) throw { code: truncated ? 'truncated' : 'invalid_json', text };
+      // Claude sometimes repeats the last finished place: drop exact repeats at the seam.
+      const lastName = C.fold(v.stops[v.stops.length - 1].name);
+      const fresh = C.fold(more[0].name) === lastName ? more.slice(1) : more;
+      plan.variants[i] = { ...v, stops: v.stops.concat(fresh).slice(0, 120), incomplete: !!truncated };
+      await loadPlaces();
+      reevaluate();
+      savePlan();
+    } catch (e) {
+      plan.error = sampleMessage(e);
+      plan.lastRaw = e && e.text && e.code !== 'cancelled' ? String(e.text).slice(0, 4000) : '';
+    } finally {
+      stopClock();
+      Object.assign(plan, { running: false, detailing: -1, ctl: null, phase: '' });
+      render();
     }
   }
 
@@ -1081,6 +1242,7 @@
     } catch (e) { /* the page still works without names and map */ }
     render();
     connectStore();
+    loadSafety().then(() => { reevaluate(); render(); });
     try { plan.sample = await window.claude?.use?.('sample'); } catch (e) { plan.sample = null; }
     plan.checked = true;
     render();

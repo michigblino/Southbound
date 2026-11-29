@@ -125,6 +125,18 @@
     advReplan: 'Mit Volunteering neu planen', advRefine: l => `Variante ${l} mit Volunteering überarbeiten`,
     advNote: 'Volunteering heißt meist 20–30 Stunden Mitarbeit pro Woche gegen ein Bett, manchmal auch Essen. Die Ersparnis zählt im Budget erst, wenn ein Host zusagt.',
     advRefineText: (n, h, d) => `Baue ${n} Volunteering-${n === 1 ? 'Station' : 'Stationen'} von je etwa ${d} Nächten an Orten mit vielen Angeboten ein (höchstens ${h} Stunden pro Woche), damit das Budget aufgeht. Die Gesamtdauer bleibt gleich, dafür weniger Ortswechsel.`,
+    safetyTitle: 'Sicherheit', safetyLevel: { warning: 'Reisewarnung', partial: 'Teilreisewarnung', situation: 'Sicherheitshinweis', situationPart: 'Regionaler Hinweis' },
+    safetySource: d => `Auswärtiges Amt, Stand ${d}`, safetyCurrent: 'Aktuell', safetyMore: 'Vollständige Hinweise beim Auswärtigen Amt',
+    safetyNone: 'Für die Länder dieser Reise gibt es keine Reisewarnung und keinen Sicherheitshinweis des Auswärtigen Amts.',
+    safetyCalm: 'Ohne Warnung, aber lesenswert', safetyUnknown: 'Ohne Angaben des Auswärtigen Amts',
+    safetyDisclaimer: 'Die Lage kann sich schnell ändern. Prüf vor und während der Reise die aktuellen Hinweise und registriere dich in der Krisenvorsorgeliste Elefand.',
+    claudeEstimate: 'grobe Einschätzung von Claude', claudeView: 'Einschätzung von Claude', climateLabel: 'Klima',
+    weeksN: n => `${String(n).replace('.', ',')} ${n === 1 ? 'Woche' : 'Wochen'}`, weeksShort: n => `${String(n).replace('.', ',')} Wo.`,
+    place: 'Ort', places: 'Orte',
+    detailGo: 'Route im Detail ausarbeiten', detailThinking: 'Claude arbeitet die Route mit allen Orten aus …', waitRunning: 'Erst wenn die laufende Anfrage fertig ist.',
+    detailIncomplete: name => `Claudes Antwort wurde abgeschnitten. Die Route ist bis ${name} ausgearbeitet und nachgerechnet.`,
+    continueGo: 'Rest der Route planen', continuing: 'Claude plant den Rest der Route …',
+    liveOverview: (n, w, est) => `Überblick: ${n} Regionen, ${w} Wochen${est ? ', grob ' + est : ''}. Orte folgen beim Aufklappen.`,
     mapEmpty: 'Die Karte zeigt deine Route, sobald zwei Orte drin sind.'
   };
   const en = {
@@ -246,6 +258,18 @@
     advReplan: 'Plan again with volunteering', advRefine: l => `Rework variant ${l} with volunteering`,
     advNote: 'Volunteering usually means 20–30 hours of work per week for a bed, sometimes meals. The saving only counts in the budget once a host confirms.',
     advRefineText: (n, h, d) => `Add ${n} volunteering ${n === 1 ? 'stay' : 'stays'} of about ${d} nights each in places with many offers (at most ${h} hours per week) so the budget works out. Keep the total length; move around less instead.`,
+    safetyTitle: 'Safety', safetyLevel: { warning: 'Travel warning', partial: 'Partial travel warning', situation: 'Safety notice', situationPart: 'Regional notice' },
+    safetySource: d => `German Foreign Office, as of ${d}`, safetyCurrent: 'Current', safetyMore: 'Full advice from the German Foreign Office (German)',
+    safetyNone: 'There is no travel warning or safety notice from the German Foreign Office for the countries on this trip.',
+    safetyCalm: 'No warning, still worth reading', safetyUnknown: 'No information from the German Foreign Office',
+    safetyDisclaimer: 'The situation can change quickly. Check current advice before and during the trip and register with your embassy.',
+    claudeEstimate: 'rough estimate by Claude', claudeView: 'Claude’s assessment', climateLabel: 'Climate',
+    weeksN: n => `${n} ${n === 1 ? 'week' : 'weeks'}`, weeksShort: n => `${n} wk`,
+    place: 'place', places: 'places',
+    detailGo: 'Work out the route in detail', detailThinking: 'Claude is working out the route with all places …', waitRunning: 'Only once the running request has finished.',
+    detailIncomplete: name => `Claude’s answer was cut off. The route is worked out and checked up to ${name}.`,
+    continueGo: 'Plan the rest of the route', continuing: 'Claude is planning the rest of the route …',
+    liveOverview: (n, w, est) => `Overview: ${n} regions, ${w} weeks${est ? ', roughly ' + est : ''}. Places follow when you open it.`,
     mapEmpty: 'The map shows your route once it has two places.'
   };
   g.WornI18n = { de, en };
