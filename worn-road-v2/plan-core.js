@@ -36,6 +36,16 @@
   const coord = (v, lim) => { if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null; const n = Number(v); return Number.isFinite(n) && Math.abs(n) <= lim ? n : null; };
   const money = v => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Number(v));
 
+  /** The vehicle described in the planning form, or null for public transport. */
+  function formVehicle(form) {
+    if (!form || (form.travelMode !== 'own' && form.travelMode !== 'rental')) return null;
+    return C.cleanVehicle({ kind: form.vehicleKind || 'van', fuel: form.fuel || 'diesel', consumption: form.consumption, sleep: form.sleep || 'campsite', maxDriveHours: form.maxDriveHours || 5, rental: form.travelMode === 'rental', rentalPerDay: form.rentalPerDay });
+  }
+  const VEHICLE_WORDS = {
+    de: { car: 'Auto', van: 'Van / Campervan', motorhome: 'Wohnmobil', moto: 'Motorrad', petrol: 'Benzin', diesel: 'Diesel', electric: 'Strom', lpg: 'Autogas', campsite: 'auf Campingplätzen', mixed: 'halb Campingplatz, halb frei stehen (wo erlaubt)', wild: 'meist frei stehen (wo erlaubt), selten Campingplatz', lodging: 'in Unterkünften, das Fahrzeug nur zum Fahren' },
+    en: { car: 'car', van: 'van / campervan', motorhome: 'motorhome', moto: 'motorcycle', petrol: 'petrol', diesel: 'diesel', electric: 'electric', lpg: 'LPG', campsite: 'on campsites', mixed: 'half campsites, half free parking where allowed', wild: 'mostly free parking where allowed, campsites now and then', lodging: 'in accommodation, the vehicle only for driving' }
+  };
+
   /** Daily amount left for stays and transfers once fixed costs are set aside. */
   function dailyBudget(form) {
     const target = money(form.target), days = int(form.days, 1, 730);
@@ -80,6 +90,12 @@
       form.nightBus === false ? L({ de: 'keine Nachtbusse', en: 'no night buses' }) : L({ de: 'Nachtbusse in Ordnung', en: 'night buses are fine' }),
       form.flights === false ? L({ de: 'keine Inlandsflüge', en: 'no domestic flights' }) : L({ de: 'Flüge, wenn der Landweg sehr lang ist', en: 'flights when the overland route is very long' })
     ].join(', '));
+    const veh = formVehicle(form);
+    if (veh) {
+      const VW = VEHICLE_WORDS[lang];
+      lines.push(L({ de: 'ROADTRIP mit ', en: 'ROAD TRIP by ' }) + (veh.rental ? L({ de: 'gemietetem ', en: 'rented ' }) : L({ de: 'eigenem ', en: 'own ' })) + VW[veh.kind] + ` (${VW[veh.fuel]}, ${veh.consumption} ${veh.fuel === 'electric' ? 'kWh' : 'l'}/100 km). ` + L({ de: 'Übernachten: ', en: 'Sleeping: ' }) + VW[veh.sleep] + '. ' + L({ de: `Höchstens etwa ${veh.maxDriveHours} Stunden Fahren pro Tag; längere Strecken mit Zwischenstopps.`, en: `At most about ${veh.maxDriveHours} hours of driving per day; break longer distances with stops.` }));
+      lines.push(L({ de: 'Für den Roadtrip: Strecken fürs Fahrzeug planen (keine Flüge), Fähren mit Fahrzeug nennen, auf Bergpässe und saisonale Sperren, Mautstraßen, Vignetten, Umweltzonen und Einschränkungen für ' + VW[veh.kind] + ' achten. Schöne Strecken und Panoramastraßen sind willkommen.', en: 'For the road trip: plan routes for the vehicle (no flights), name vehicle ferries, watch mountain passes and seasonal closures, toll roads, vignettes, low-emission zones and restrictions for a ' + VW[veh.kind] + '. Scenic roads are welcome.' }));
+    }
     if (money(form.target) !== null) lines.push(L({ de: 'Zielbudget all-in: ', en: 'Target budget all-in: ' }) + money(form.target) + ' EUR' + (money(form.cap) !== null ? L({ de: ', harte Obergrenze ', en: ', hard cap ' }) + money(form.cap) + ' EUR' : ''));
     if (perDay !== null) lines.push(L({ de: `Nach Flügen und Reserve bleiben etwa ${perDay} EUR pro Person und Tag für Unterkunft, Essen, Vor-Ort-Kosten und Transfers. Wähle Länder und Orte, in denen das realistisch reicht.`, en: `After flights and reserve about ${perDay} EUR per person per day remain for accommodation, food, local costs and transfers. Choose countries and places where that realistically works.` }));
     const volH = int(form.volHours, 5, 60) || 30;
@@ -118,6 +134,10 @@
       de: '"country" ist der ISO-3166-Ländercode mit zwei Buchstaben. "name" ist der gängige Ortsname (für Nationalparks oder Regionen der nächste Ort, in dem man übernachtet). "lat"/"lon" in Dezimalgrad mit zwei Nachkommastellen. "nights" ganze Zahl. "offbeat" true für Orte abseits der Touristenpfade. "climate" höchstens vier Wörter. "climateFit" 1 (schlecht) bis 5 (ideal) für die Reisezeit. "event" leer oder Name und Datum. "fixedDate" nur bei festen Terminen als JJJJ-MM-TT. "transfer": wie man vom vorherigen Ort hierher kommt (beim ersten Ort null): "mode" bus, train, flight, ferry, car oder none, "how" Anbieter oder Strecke in wenigen Wörtern, "h" Stunden Tür zu Tür, "eur" [von, bis] pro Person. "cost": realistische Preise pro Person in EUR für diesen Ort, den Unterkunftsstil und den Reisemonat (Hochsaison, Feiertage und Events einrechnen): "bed" Unterkunft pro Nacht (bei mehreren Reisenden der Anteil am Zimmer), "food" Essen pro Tag, "local" Nahverkehr und kleine Ausgaben pro Tag, "extras" größere einmalige Ausgaben dort (Eintritte, Touren, Permits) als [Name, EUR]. "volunteer" nur bei einer Volunteering-Station, sonst null: {"kind":"Hostel","h":20,"meals":false,"note":"kurz"}.',
       en: '"country" is the two-letter ISO 3166 code. "name" is the common place name (for national parks or regions, the nearest place you sleep in). "lat"/"lon" in decimal degrees with two decimals. "nights" a whole number. "offbeat" true for places off the tourist trail. "climate" at most four words. "climateFit" 1 (poor) to 5 (ideal) for the travel dates. "event" empty or name and date. "fixedDate" only for fixed dates, as YYYY-MM-DD. "transfer": how to get here from the previous place (null for the first): "mode" bus, train, flight, ferry, car or none, "how" operator or route in a few words, "h" door-to-door hours, "eur" [from, to] per person. "cost": realistic prices per person in EUR for this place, accommodation style and month (include high season, holidays and events): "bed" accommodation per night (for several travelers their share of the room), "food" food per day, "local" local transport and small spending per day, "extras" bigger one-off costs there (entry fees, tours, permits) as [name, EUR]. "volunteer" only for a volunteering stay, otherwise null: {"kind":"Hostel","h":20,"meals":false,"note":"short"}.'
     });
+    const vehRules = veh ? ' ' + L({
+      de: 'ROADTRIP: "transfer" mit "mode":"drive" (oder "ferry" für Fähren mit Fahrzeug), "how" mit Straßen oder Pässen, "km" Straßenkilometer. In "cost" zusätzlich "camp" [von, bis] EUR pro Nacht für Fahrzeug und alle Reisenden auf einem typischen Campingplatz oder Stellplatz dort, "campName" ein konkreter, bekannter Platz in der Nähe, "fuel" der übliche Preis pro ' + (veh.fuel === 'electric' ? 'kWh an Schnellladern' : 'Liter ' + VEHICLE_WORDS.de[veh.fuel]) + ' dort in EUR.',
+      en: 'ROAD TRIP: "transfer" with "mode":"drive" (or "ferry" for vehicle ferries), "how" with roads or passes, "km" road kilometres. In "cost" also "camp" [from, to] EUR per night for the vehicle and all travelers at a typical campsite or motorhome stop there, "campName" a concrete, well-known site nearby, "fuel" the usual price per ' + (veh.fuel === 'electric' ? 'kWh at fast chargers' : 'litre of ' + VEHICLE_WORDS.en[veh.fuel]) + ' there in EUR.'
+    }) : '';
     const range = L({ de: `Etwa ${sp.min}–${sp.max} Stopps (Richtwert aus Dauer und Tempo, im Schnitt rund ${sp.avgNights} Nächte pro Ort; weite Strecken eher weniger, dichtes Reisenetz eher mehr), in Reisereihenfolge.`, en: `About ${sp.min}–${sp.max} stops (a guide from length and pace, around ${sp.avgNights} nights per place on average; fewer for long distances, more for a dense network), in travel order.` });
     const head5 = '{"title":"…","idea":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","why":"' + L({ de: 'ein bis zwei Sätze', en: 'one or two sentences' }) + '","transport":"' + L({ de: 'ein Satz', en: 'one sentence' }) + '","risks":"' + L({ de: 'ein Satz, auch zur Sicherheit', en: 'one sentence, safety included' }) + '",';
     if (mode === 'overview') {
@@ -129,7 +149,7 @@
       lines.push(JSON.stringify(o.idea || {}));
       lines.push(L({ de: 'Folge Verlauf, Regionen und Wochen dieser Idee. Antworte mit genau EINER Zeile: einem JSON-Objekt, sonst nichts, kein Markdown. Texte sehr knapp (Deutsch). Form:', en: 'Follow the course, regions and weeks of this idea. Reply with exactly ONE line: one JSON object, nothing else, no Markdown. Very short texts (English). Shape:' }));
       lines.push(head5 + '"stops":[' + stopExample + ']}');
-      lines.push(L({ de: 'Regeln: ', en: 'Rules: ' }) + range + ' ' + stopRules);
+      lines.push(L({ de: 'Regeln: ', en: 'Rules: ' }) + range + ' ' + stopRules + vehRules);
     } else if (mode === 'continue') {
       const done = o.done || [];
       lines.push(L({ de: '## Routenidee', en: '## Route idea' }));
@@ -138,14 +158,14 @@
       lines.push(done.map((d, i) => `${i + 1}. ${d.name} (${d.country || '?'}), ${d.nights}`).join('; '));
       lines.push(L({ de: `Setze die Route ab dem letzten Ort fort bis zum Ende der Reise (noch etwa ${o.remainingDays || '?'} Tage). Antworte mit genau EINER Zeile: {"stops":[…]} mit NUR den neuen Orten, sonst nichts. Form eines Orts:`, en: `Continue the route from the last place to the end of the trip (about ${o.remainingDays || '?'} days left). Reply with exactly ONE line: {"stops":[…]} with ONLY the new places, nothing else. Shape of one place:` }));
       lines.push(stopExample);
-      lines.push(L({ de: 'Regeln: ', en: 'Rules: ' }) + stopRules);
+      lines.push(L({ de: 'Regeln: ', en: 'Rules: ' }) + stopRules + vehRules);
     } else {
       lines.push(L({
         de: 'Schreib jede Variante als EIN JSON-Objekt auf EINER eigenen Zeile (JSON Lines): ' + n + (n === 1 ? ' Zeile' : ' Zeilen') + ', sonst nichts, kein Array drumherum, kein Markdown. Halte die Texte sehr knapp (Deutsch). Beispielzeile:',
         en: 'Write each variant as ONE JSON object on ONE line of its own (JSON Lines): ' + n + (n === 1 ? ' line' : ' lines') + ', nothing else, no surrounding array, no Markdown. Keep texts very short (English). Example line:'
       }));
       lines.push(head5 + '"stops":[' + stopExample + ']}');
-      lines.push(L({ de: 'Regeln: "title", "idea", "why", "transport", "risks" zuerst, dann "stops". ', en: 'Rules: "title", "idea", "why", "transport", "risks" first, then "stops". ' }) + range.replace(L({ de: 'Etwa', en: 'About' }), L({ de: 'Etwa', en: 'About' })).replace(/Stopps \(/, 'Stopps pro Variante (').replace(/stops \(/, 'stops per variant (') + ' ' + stopRules);
+      lines.push(L({ de: 'Regeln: "title", "idea", "why", "transport", "risks" zuerst, dann "stops". ', en: 'Rules: "title", "idea", "why", "transport", "risks" first, then "stops". ' }) + range.replace(L({ de: 'Etwa', en: 'About' }), L({ de: 'Etwa', en: 'About' })).replace(/Stopps \(/, 'Stopps pro Variante (').replace(/stops \(/, 'stops per variant (') + ' ' + stopRules + vehRules);
     }
     return lines.join('\n');
   }
@@ -170,9 +190,10 @@
   const pairOf = v => (Array.isArray(v) && v.length === 2 && v.every(x => Number.isFinite(Number(x)) && Number(x) >= 0) ? [Math.min(+v[0], +v[1]), Math.max(+v[0], +v[1])].map(x => Math.round(x)) : null);
   function cleanTransfer(t) {
     if (!t || typeof t !== 'object') return null;
-    const mode = str(t.mode, 12).toLowerCase(), hours = Number(t.h ?? t.hours), eur = pairOf(t.eur);
+    const mode = str(t.mode, 12).toLowerCase(), hours = Number(t.h ?? t.hours), eur = pairOf(t.eur) || (mode === 'drive' ? [0, 0] : null);
     if (!mode || !Number.isFinite(hours) || hours <= 0 || !eur) return null;
-    return { mode, how: str(t.how, 160), hours: Math.round(hours * 10) / 10, eur };
+    const roadKm = Number(t.km);
+    return { mode, how: str(t.how, 160), hours: Math.round(hours * 10) / 10, eur, km: Number.isFinite(roadKm) && roadKm > 0 ? Math.round(roadKm) : null };
   }
   function cleanCost(c) {
     if (!c || typeof c !== 'object') return null;
@@ -181,7 +202,8 @@
     const extras = (Array.isArray(c.extras) ? c.extras : []).slice(0, 6)
       .map(x => (Array.isArray(x) ? [str(x[0], 60), Number(x[1])] : x && typeof x === 'object' ? [str(x.what || x.name, 60), Number(x.eur)] : null))
       .filter(x => x && x[0] && Number.isFinite(x[1]) && x[1] > 0).map(x => [x[0], Math.round(Math.min(5000, x[1]))]);
-    return { bed, food, local, extras };
+    const camp = pairOf(c.camp), fuel = Number(c.fuel);
+    return { bed, food, local, extras, ...(camp ? { camp } : {}), ...(str(c.campName, 80) ? { campName: str(c.campName, 80) } : {}), ...(Number.isFinite(fuel) && fuel > 0 && fuel < 5 ? { fuel: Math.round(fuel * 100) / 100 } : {}) };
   }
   function cleanVolunteer(v) {
     if (!v || typeof v !== 'object') return null;
@@ -246,6 +268,8 @@
     const t = C.newTrip({ name: variant.title, start: form.start, target: money(form.target), cap: money(form.cap), reserve: money(form.reserve) });
     t.travelers = Math.max(1, Math.min(12, form.travelers | 0 || 1));
     t.style = C.STYLES.includes(form.style) ? form.style : 'hostel';
+    const veh = formVehicle(form);
+    if (veh) t.vehicle = veh;
     const unresolved = [];
     const map = [];
     variant.stops.forEach((s, i) => {
@@ -417,6 +441,7 @@
       D ? 'Schätze für diese Reiseroute realistische Kosten. Die App rechnet damit ihr Budget und prüft jede Zahl auf Plausibilität.' : 'Estimate realistic costs for this route. The app builds its budget from them and checks every figure for plausibility.',
       (D ? 'Heute ist ' : 'Today is ') + (o.today || '') + '.',
       (D ? 'Reisende: ' : 'Travelers: ') + trip.travelers + ' · ' + (D ? 'Unterkunft: ' : 'Accommodation: ') + styleWord,
+      ...(C.cleanVehicle(trip.vehicle) ? [(D ? 'ROADTRIP mit ' : 'ROAD TRIP by ') + VEHICLE_WORDS[lang][C.cleanVehicle(trip.vehicle).kind] + ' (' + VEHICLE_WORDS[lang][C.cleanVehicle(trip.vehicle).fuel] + '), ' + (D ? 'Übernachten ' : 'sleeping ') + VEHICLE_WORDS[lang][C.cleanVehicle(trip.vehicle).sleep] + '. ' + (D ? 'Gib pro Ort zusätzlich "camp" [von, bis] EUR pro Nacht für Fahrzeug und alle Reisenden, "campName" einen konkreten Platz und "fuel" den Kraftstoffpreis pro Liter (bei Strom pro kWh) an; "transfer" mit "mode":"drive", "km" Straßenkilometer, "how" Straßen oder Pässe.' : 'For each place also give "camp" [from, to] EUR per night for the vehicle and all travelers, "campName" a concrete site and "fuel" the fuel price per litre (per kWh for electric); "transfer" with "mode":"drive", "km" road kilometres, "how" roads or passes.')] : []),
       D ? '## Route' : '## Route'
     ];
     items.forEach((it, i) => {
@@ -588,7 +613,7 @@
     return { min, max, variants, avgNights: Math.round(avg * 10) / 10 };
   }
 
-  const api = { buildSafetyPrompt, parseSafetyAnswer, safetyPrompt, safetyFor, parseStopsAnswer, SAFETY_WORDS, parseLoose, buildRepairPrompt, scanJson, collectVariants, stopPlan, volunteerAdvice, PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, cleanCost, cleanTransfer, buildCostPrompt, parseCostAnswer, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
+  const api = { formVehicle, VEHICLE_WORDS, buildSafetyPrompt, parseSafetyAnswer, safetyPrompt, safetyFor, parseStopsAnswer, SAFETY_WORDS, parseLoose, buildRepairPrompt, scanJson, collectVariants, stopPlan, volunteerAdvice, PACE, INTERESTS, dailyBudget, buildPlanPrompt, buildRefinePrompt, cleanVariant, cleanVariants, cleanStop, cleanCost, cleanTransfer, buildCostPrompt, parseCostAnswer, partialVariant, parseVariantLines, parseAnswer, resolveStop, variantToTrip, evaluate };
   g.WornPlan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

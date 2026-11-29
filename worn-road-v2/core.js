@@ -86,7 +86,7 @@
 
   // ---------- transfers ----------
   const GROUND_PER_KM = { 1: [0.025, 0.05], 2: [0.035, 0.07], 3: [0.05, 0.1], 4: [0.07, 0.15], 5: [0.12, 0.28] };
-  const MODES = ['auto', 'ground', 'flight', 'ferry', 'none'];
+  const MODES = ['auto', 'drive', 'ground', 'flight', 'ferry', 'none'];
 
   /** Estimate one leg. Returns mode actually used, hours, km and a [low, high] range for all travelers. */
   function estimateLeg(from, to, opts) {
@@ -157,6 +157,93 @@
   }
   const extrasTotal = list => (Array.isArray(list) ? list : []).reduce((n, x) => n + (Array.isArray(x) && Number.isFinite(Number(x[1])) && Number(x[1]) > 0 ? Math.min(5000, Number(x[1])) : 0), 0);
 
+  // ---------- road trips with an own or rented vehicle ----------
+  // Fuel EUR per litre [petrol, diesel], rough 2025/26 averages. Model estimates, not live prices.
+  const FUEL = {
+    DE: [1.75, 1.65], AT: [1.6, 1.55], CH: [1.85, 1.9], FR: [1.8, 1.7], IT: [1.85, 1.75], ES: [1.55, 1.45], PT: [1.75, 1.6], NL: [2.0, 1.75], BE: [1.75, 1.75],
+    LU: [1.55, 1.45], DK: [1.95, 1.75], SE: [1.7, 1.75], NO: [2.0, 1.85], FI: [1.85, 1.75], IS: [2.1, 2.0], GB: [1.65, 1.7], IE: [1.8, 1.7], PL: [1.45, 1.45],
+    CZ: [1.55, 1.5], SK: [1.6, 1.5], HU: [1.55, 1.55], SI: [1.5, 1.5], HR: [1.5, 1.45], BA: [1.4, 1.4], RS: [1.55, 1.55], ME: [1.5, 1.4], AL: [1.85, 1.75],
+    MK: [1.35, 1.25], GR: [1.85, 1.65], BG: [1.3, 1.3], RO: [1.45, 1.5], TR: [1.3, 1.3], EE: [1.7, 1.6], LV: [1.65, 1.6], LT: [1.6, 1.55], CY: [1.45, 1.45],
+    MT: [1.34, 1.21], MA: [1.3, 1.15], US: [0.9, 1.0], CA: [1.15, 1.25], MX: [1.15, 1.2], AU: [1.15, 1.2], NZ: [1.6, 1.2], CL: [1.25, 1.05], AR: [1.1, 1.1],
+    BR: [1.15, 1.1], PE: [1.2, 1.1], BO: [0.5, 0.5], CO: [0.85, 0.65], EC: [0.65, 0.45], UY: [1.85, 1.55], ZA: [1.2, 1.15], NA: [1.05, 1.05], TH: [1.0, 0.85],
+    VN: [0.85, 0.75], MY: [0.5, 0.55], ID: [0.6, 0.4], IN: [1.15, 1.05], JP: [1.05, 0.95], KR: [1.15, 1.05], AE: [0.7, 0.7], SA: [0.6, 0.45], GE: [1.05, 1.05],
+    AM: [1.1, 1.1], KZ: [0.5, 0.55], MN: [0.8, 0.8], CR: [1.2, 1.1], PA: [0.95, 0.9], GT: [0.95, 0.85]
+  };
+  const FUEL_BY_LEVEL = { 1: [0.95, 0.9], 2: [1.15, 1.1], 3: [1.35, 1.3], 4: [1.6, 1.5], 5: [1.8, 1.7] };
+  // Average toll per road km for a car, motorway share included; vignettes once per country (short-term, car or van up to 3.5 t).
+  const TOLL_PER_KM = { FR: 0.05, IT: 0.045, ES: 0.015, PT: 0.05, HR: 0.035, GR: 0.04, PL: 0.01, NO: 0.03, IE: 0.01, US: 0.01, JP: 0.08, TR: 0.01, RS: 0.03, MK: 0.02, MA: 0.02, CL: 0.03, AR: 0.01, BR: 0.02, MX: 0.04, ZA: 0.01, AU: 0.005 };
+  const VIGNETTE = { AT: 12, CH: 42, SI: 16, CZ: 13, SK: 12, HU: 15, BG: 8, RO: 4 };
+  // Campsite per night for the vehicle and two people, by price level.
+  const CAMP = { 1: [8, 16], 2: [12, 22], 3: [18, 32], 4: [25, 45], 5: [32, 60] };
+  const VEHICLES = {
+    car: { speed: 70, wear: 0.04, camp: 0.8, toll: 1, use: { petrol: 7, diesel: 6, electric: 18, lpg: 9 } },
+    van: { speed: 65, wear: 0.06, camp: 1, toll: 1, use: { petrol: 10, diesel: 8.5, electric: 24, lpg: 12 } },
+    motorhome: { speed: 60, wear: 0.09, camp: 1.2, toll: 1.6, use: { petrol: 13, diesel: 11, electric: 30, lpg: 15 } },
+    moto: { speed: 65, wear: 0.04, camp: 0.7, toll: 0.6, use: { petrol: 5, diesel: 5, electric: 10, lpg: 5 } }
+  };
+  const SLEEP = { campsite: 1, mixed: 0.5, wild: 0.15, lodging: null };
+  const FUELS = ['petrol', 'diesel', 'electric', 'lpg'];
+  const EU_CHARGE = new Set(['DE', 'AT', 'CH', 'FR', 'IT', 'ES', 'PT', 'NL', 'BE', 'LU', 'DK', 'SE', 'NO', 'FI', 'IS', 'GB', 'IE', 'PL', 'CZ', 'SK', 'HU', 'SI', 'HR', 'GR', 'EE', 'LV', 'LT']);
+
+  /** A trip's vehicle with defaults filled in, or null for travel by public transport. */
+  function cleanVehicle(v) {
+    if (!v || typeof v !== 'object' || !VEHICLES[v.kind]) return null;
+    const fuel = FUELS.includes(v.fuel) ? v.fuel : 'diesel';
+    const use = Number(v.consumption);
+    return {
+      kind: v.kind, rental: !!v.rental, fuel,
+      consumption: Number.isFinite(use) && use > 0 && use < 80 ? use : VEHICLES[v.kind].use[fuel],
+      sleep: Object.prototype.hasOwnProperty.call(SLEEP, v.sleep) ? v.sleep : 'campsite',
+      maxDriveHours: Math.max(2, Math.min(12, Number(v.maxDriveHours) || 5)),
+      rentalPerDay: num(v.rentalPerDay), fuelPrice: num(v.fuelPrice)
+    };
+  }
+  /** Price per litre (or kWh) at a place: own setting, then Claude's local price if plausible, then the table. */
+  function fuelPrice(cc, vehicle, level, aiPrice) {
+    if (vehicle.fuelPrice !== null) return [vehicle.fuelPrice, vehicle.fuelPrice];
+    let base;
+    if (vehicle.fuel === 'electric') base = EU_CHARGE.has(cc) ? 0.55 : 0.4;
+    else {
+      const row = FUEL[cc] || FUEL_BY_LEVEL[level] || FUEL_BY_LEVEL[3];
+      base = vehicle.fuel === 'diesel' ? row[1] : vehicle.fuel === 'lpg' ? row[0] * 0.55 : row[0];
+    }
+    const a = Number(aiPrice);
+    if (Number.isFinite(a) && a > base * 0.4 && a < base * 2.5) return [Math.min(a, base), Math.max(a, base)];
+    return [base * 0.95, base * 1.08];
+  }
+  /** A driving leg: road km, hours at the wheel, fuel, tolls and wear (wear only for an own vehicle). */
+  function driveLeg(from, to, vehicle, o) {
+    const spec = VEHICLES[vehicle.kind];
+    const d = km(from, to);
+    const road = d * 1.3;
+    const hours = d < 25 ? 0.5 : road / spec.speed + 0.3;
+    const pA = fuelPrice(from.cc, vehicle, o.levelFrom, o.fuelFrom), pB = fuelPrice(to.cc, vehicle, o.levelTo, o.fuelTo);
+    const per = [(pA[0] + pB[0]) / 2, (pA[1] + pB[1]) / 2];
+    const fuel = per.map(p => road / 100 * vehicle.consumption * p);
+    const toll = road * (((TOLL_PER_KM[from.cc] || 0) + (TOLL_PER_KM[to.cc] || 0)) / 2) * spec.toll;
+    const tolls = [toll * 0.8, toll * 1.3];
+    const wear = vehicle.rental ? 0 : road * spec.wear;
+    return { mode: 'drive', km: Math.round(d), roadKm: Math.round(road), hours: Math.round(hours * 10) / 10, range: [Math.round(fuel[0] + tolls[0]), Math.round(fuel[1] + tolls[1])], fuel: fuel.map(Math.round), tolls: tolls.map(Math.round), wear: Math.round(wear) };
+  }
+  /** A ferry that carries the vehicle and everyone in it. */
+  function vehicleFerry(from, to, vehicle, travelers) {
+    const d = km(from, to);
+    const big = vehicle.kind === 'motorhome' ? 1.5 : vehicle.kind === 'moto' ? 0.5 : 1;
+    const n = Math.max(1, travelers | 0);
+    return { mode: 'ferry', km: Math.round(d), hours: Math.round((d / 30 + 1.5) * 10) / 10, range: [Math.round((40 + d * 0.2) * big + n * (10 + d * 0.03)), Math.round((120 + d * 0.5) * big + n * (30 + d * 0.08))], wear: 0 };
+  }
+  /** One night on a campsite (or the mix of free nights and campsites) for the vehicle and all travelers. */
+  function campNight(level, vehicle, travelers, aiCamp) {
+    const n = Math.max(1, travelers | 0);
+    const people = n === 1 ? 0.85 : 1 + 0.15 * (n - 2);
+    const base = (CAMP[level] || CAMP[3]).map(v => v * VEHICLES[vehicle.kind].camp * people);
+    let night = base;
+    const a = Array.isArray(aiCamp) && aiCamp.length === 2 ? aiCamp.map(Number) : null;
+    if (a && a.every(Number.isFinite) && a[1] >= base[0] * 0.3 && a[0] <= base[1] * 3) night = [Math.min(a[0], a[1]), Math.max(a[0], a[1])];
+    const share = SLEEP[vehicle.sleep] ?? 1;
+    return night.map(v => v * share);
+  }
+
   // ---------- trip ----------
   const FIXED_KEYS = ['outbound', 'return', 'insurance', 'visa', 'gear', 'other'];
   let idCounter = 0;
@@ -182,6 +269,7 @@
     const out = [];
     const notes = [];
     let date = validDate(trip.start) ? trip.start : null;
+    const vehicle = cleanVehicle(trip.vehicle);
     for (let i = 0; i < stops.length; i++) {
       const s = stops[i];
       const level = priceLevel(s.place.cc, c.countries);
@@ -191,21 +279,28 @@
         const stored = (trip.legs || {})[legKey(prev, s)] || {};
         const regionA = c.countries && c.countries[prev.place.cc] ? c.countries[prev.place.cc][2] : null;
         const regionB = c.countries && c.countries[s.place.cc] ? c.countries[s.place.cc][2] : null;
-        const est = estimateLeg(prev.place, s.place, {
-          mode: stored.mode || 'auto', travelers: trip.travelers, style: trip.style,
-          levelFrom: out[i - 1].level, levelTo: level,
-          sameRegion: regionA && regionB ? regionA === regionB : undefined
-        });
+        const chosen = stored.mode || 'auto';
+        const est = vehicle && (chosen === 'auto' || chosen === 'drive')
+          ? driveLeg(prev.place, s.place, vehicle, { levelFrom: out[i - 1].level, levelTo: level, fuelFrom: prev.ai && prev.ai.fuel, fuelTo: s.ai && s.ai.fuel })
+          : vehicle && chosen === 'ferry' ? vehicleFerry(prev.place, s.place, vehicle, trip.travelers)
+            : estimateLeg(prev.place, s.place, {
+              mode: chosen === 'drive' ? 'ground' : chosen, travelers: trip.travelers, style: trip.style,
+              levelFrom: out[i - 1].level, levelTo: level,
+              sameRegion: regionA && regionB ? regionA === regionB : undefined
+            });
         const price = num(stored.price);
         leg = { key: legKey(prev, s), from: prev, to: s, ...est, chosenMode: stored.mode || 'auto', price, booked: !!stored.booked && price !== null, source: 'model', how: '' };
-        if (stored.ai) {
+        if (stored.ai && vehicle && est.mode === 'drive') {
+          // With a vehicle the app prices driving itself; Claude's note on the route (passes, ferries, tolls) is kept.
+          leg.how = String(stored.ai.how || '').slice(0, 160);
+        } else if (stored.ai) {
           const chk = checkAiLeg(stored.ai, prev.place, s.place, { style: trip.style, levelFrom: out[i - 1].level, levelTo: level });
           if (chk && (!stored.mode || stored.mode === 'auto' || stored.mode === chk.mode)) {
             const n = Math.max(1, trip.travelers | 0);
             Object.assign(leg, { mode: chk.mode, hours: Math.round(chk.hours * 10) / 10, range: [Math.round(chk.eur[0] * n), Math.round(chk.eur[1] * n)], source: 'ai', how: String(stored.ai.how || '').slice(0, 160) });
           } else if (!chk) leg.aiRejected = true;
         }
-        transitDays = legDays(leg.hours);
+        transitDays = vehicle && leg.mode === 'drive' ? Math.max(0, Math.ceil(leg.hours / vehicle.maxDriveHours) - 1) : legDays(leg.hours);
         if (date) date = addDays(date, transitDays);
       }
       const arrivalPlanned = date;
@@ -230,7 +325,7 @@
     }
     const start = validDate(trip.start) ? trip.start : null;
     const end = out.length && out[out.length - 1].departure ? out[out.length - 1].departure : start;
-    return { items: out, notes, start, end, days: start && end ? diffDays(start, end) : null };
+    return { items: out, notes, start, end, days: start && end ? diffDays(start, end) : null, vehicle };
   }
 
   const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Number(v));
@@ -240,7 +335,10 @@
   function budget(trip, ctx) {
     const sch = schedule(trip, ctx);
     const n = Math.max(1, trip.travelers | 0);
-    const cat = { lodging: [0, 0], food: [0, 0], other: [0, 0], transfers: [0, 0], fixed: [0, 0], reserve: [0, 0] };
+    const vehicle = sch.vehicle;
+    const inVehicle = !!(vehicle && vehicle.sleep !== 'lodging');
+    const cat = { lodging: [0, 0], food: [0, 0], other: [0, 0], transfers: [0, 0], vehicle: [0, 0], fixed: [0, 0], reserve: [0, 0] };
+    const road = { km: 0, fuel: [0, 0], tolls: [0, 0], wear: 0, rental: 0, vignettes: [], driveDays: 0 };
     let booked = 0;
     let savings = [0, 0];
     const unknown = [];
@@ -254,6 +352,11 @@
       if (aiDaily) {
         daily = { lodging: s.lodgingFree ? [0, 0] : aiDaily.bed.map(v => v * n), food: aiDaily.food.map(v => v * n), other: aiDaily.local.map(v => v * n) };
         source = 'ai';
+      }
+      if (inVehicle) {
+        // Sleeping in or next to the vehicle: campsite instead of a bed, more self-catering.
+        daily.lodging = s.lodgingFree ? [0, 0] : campNight(it.level, vehicle, n, s.ai && s.ai.camp);
+        daily.food = daily.food.map(v => v * 0.85);
       }
       if (s.foodFree) daily.food = [0, 0];
       const override = num(s.dailyOverride);
@@ -282,8 +385,19 @@
         const prevLevel = sch.items[it.index - 1].level;
         const f = dailyCost(prevLevel, trip.style, n, true).food.map(v => v * it.transitDays);
         food = add(food, f);
+        // Driving days with a night on the road: one campsite (or bed) per night.
+        if (vehicle && it.leg && it.leg.mode === 'drive') {
+          const night = inVehicle ? campNight(prevLevel, vehicle, n) : dailyCost(prevLevel, trip.style, n, false).lodging;
+          lodging = add(lodging, night.map(v => v * it.transitDays));
+          road.driveDays += it.transitDays;
+        }
       }
       let legRange = [0, 0];
+      if (it.leg && vehicle && it.leg.mode === 'drive') {
+        road.km += it.leg.roadKm || 0; road.fuel = add(road.fuel, it.leg.fuel || [0, 0]); road.tolls = add(road.tolls, it.leg.tolls || [0, 0]);
+        road.wear += it.leg.wear || 0;
+        cat.vehicle = add(cat.vehicle, [it.leg.wear || 0, it.leg.wear || 0]);
+      }
       if (it.leg) {
         if (it.leg.price !== null) { legRange = [it.leg.price, it.leg.price]; if (it.leg.booked) booked += it.leg.price; }
         else legRange = it.leg.range;
@@ -291,6 +405,14 @@
       cat.lodging = add(cat.lodging, lodging); cat.food = add(cat.food, food); cat.other = add(cat.other, other);
       cat.transfers = add(cat.transfers, legRange);
       perStop.push({ index: it.index, lodging, food, other, leg: legRange, stay: add(add(lodging, food), other), source, extras, aiRejected: !!(s.ai && !aiDaily), saving });
+    }
+    if (vehicle) {
+      const days = sch.days || sch.items.reduce((m, it) => m + it.nights + it.waitNights + it.transitDays, 0);
+      if (vehicle.rental && vehicle.rentalPerDay !== null) { road.rental = vehicle.rentalPerDay * days; cat.vehicle = add(cat.vehicle, [road.rental, road.rental]); }
+      else if (vehicle.rental) unknown.push({ type: 'rental' });
+      if (vehicle.kind !== 'moto') {
+        for (const cc of [...new Set(trip.stops.map(s => s.place.cc))]) if (VIGNETTE[cc]) { road.vignettes.push([cc, VIGNETTE[cc]]); cat.vehicle = add(cat.vehicle, [VIGNETTE[cc], VIGNETTE[cc]]); }
+      }
     }
     for (const f of trip.fixed || []) {
       const a = num(f.amount);
@@ -313,7 +435,8 @@
     else if (cap !== null && total[1] > cap) status = 'risk-cap';
     else status = 'over-target';
     for (const k of Object.keys(cat)) cat[k] = cat[k].map(Math.round);
-    return { schedule: sch, categories: cat, total, booked: Math.round(booked), unknown, status, target, cap, perStop, volunteerSavings: savings.map(Math.round) };
+    road.fuel = road.fuel.map(Math.round); road.tolls = road.tolls.map(Math.round); road.wear = Math.round(road.wear); road.km = Math.round(road.km); road.rental = Math.round(road.rental);
+    return { schedule: sch, categories: cat, total, booked: Math.round(booked), unknown, status, target, cap, perStop, volunteerSavings: savings.map(Math.round), road: vehicle ? road : null };
   }
 
   // ---------- links ----------
@@ -333,12 +456,14 @@
       out.push({ id: 'wikivoyage', url: 'https://' + (e.lang === 'en' ? 'en' : 'de') + '.wikivoyage.org/wiki/Special:Search?search=' + encodeURIComponent(a.name) });
       out.push({ id: 'maps', url: 'https://www.google.com/maps/search/?api=1&query=' + a.lat + ',' + a.lon });
       out.push({ id: 'photos', url: 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(label(a)) });
+      if (e.camping) out.unshift({ id: 'campsites', url: 'https://www.google.com/maps/search/' + encodeURIComponent('camping') + '/@' + a.lat + ',' + a.lon + ',11z' });
       if (e.volunteer) {
         out.push({ id: 'worldpackers', url: 'https://www.google.com/search?q=' + encodeURIComponent('site:worldpackers.com ' + a.name) });
         out.push({ id: 'workaway', url: 'https://www.google.com/search?q=' + encodeURIComponent('site:workaway.info ' + a.name) });
       }
       return out;
     }
+    if (e.drive) return [{ id: 'drive', url: 'https://www.google.com/maps/dir/?api=1&origin=' + a.lat + ',' + a.lon + '&destination=' + b.lat + ',' + b.lon + '&travelmode=driving' }];
     const out = [{ id: 'rome2rio', url: 'https://www.rome2rio.com/map/' + slug(a) + '/' + slug(b) }];
     const q = 'Flights from ' + label(a) + ' to ' + label(b) + (validDate(e.date) ? ' on ' + e.date : '');
     out.push({ id: 'flights', url: 'https://www.google.com/travel/flights?q=' + encodeURIComponent(q) });
@@ -456,7 +581,7 @@
 
   const api = {
     validDate, addDays, diffDays, km, priceLevel, dailyCost, estimateLeg, legDays, newTrip, newId, legKey,
-    schedule, budget, links, importV1, checkAiLeg, checkAiDaily, AI_MODES, searchPlaces, parsePlaces, fold, FIXED_KEYS, MODES, STYLES: Object.keys(STYLES), DAILY
+    schedule, budget, links, importV1, checkAiLeg, checkAiDaily, AI_MODES, cleanVehicle, driveLeg, campNight, fuelPrice, VEHICLES: Object.keys(VEHICLES), FUELS, SLEEPS: Object.keys(SLEEP), searchPlaces, parsePlaces, fold, FIXED_KEYS, MODES, STYLES: Object.keys(STYLES), DAILY
   };
   g.WornCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

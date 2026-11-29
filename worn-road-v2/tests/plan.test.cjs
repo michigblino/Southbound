@@ -260,3 +260,21 @@ test('safety check prompt lists the route and the advice; answer is cleaned', ()
   assert.equal(r.stops[0].risk, 'high');
   assert.match(r.change, /Bucaramanga/);
 });
+
+test('road trip planning: the prompt describes the vehicle and asks for campsites and fuel; the trip carries the vehicle', () => {
+  const f = { ...form, travelMode: 'own', vehicleKind: 'motorhome', fuel: 'diesel', sleep: 'mixed', maxDriveHours: 4 };
+  const p = P.buildPlanPrompt(f, { lang: 'de', mode: 'detail', idea: {} });
+  assert.match(p, /ROADTRIP mit eigenem Wohnmobil \(Diesel, 11 l\/100 km\)/);
+  assert.match(p, /Höchstens etwa 4 Stunden Fahren pro Tag/);
+  assert.match(p, /"campName"/);
+  const v = P.cleanVariant({ title: 'R', stops: [
+    { name: 'Lima', country: 'PE', lat: -12.04, lon: -77.03, nights: 2, cost: { bed: [1, 2], food: [8, 12], local: [3, 6], camp: [15, 25], campName: 'Hitchhikers', fuel: 1.15 } },
+    { name: 'Cusco', country: 'PE', lat: -13.52, lon: -71.97, nights: 3, transfer: { mode: 'drive', how: 'Ruta 3S', h: 20, km: 1100 }, cost: { bed: [1, 2], food: [8, 12], local: [3, 6], camp: [12, 20] } } ] });
+  assert.equal(v.stops[0].cost.campName, 'Hitchhikers');
+  assert.equal(v.stops[1].transfer.km, 1100);
+  const e = P.evaluate(v, f, places, { countries, lang: 'de' });
+  assert.equal(e.trip.vehicle.kind, 'motorhome');
+  assert.equal(e.budget.schedule.items[1].leg.mode, 'drive');
+  assert.ok(e.budget.road.km > 0);
+  assert.equal(P.formVehicle({ travelMode: 'public' }), null);
+});

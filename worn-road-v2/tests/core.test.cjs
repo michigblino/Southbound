@@ -217,3 +217,50 @@ test('Claude transfer: speed limits depend on the mode', () => {
   assert.equal(C.checkAiLeg({ mode: 'flight', hours: 0.5, eur: [60, 120] }, LIMA, CUSCO, {}), null);
   assert.ok(C.checkAiLeg({ mode: 'flight', hours: 3.5, eur: [45, 110] }, LIMA, CUSCO, {}));
 });
+
+const MUNICH = place('München', 'DE', 48.14, 11.58), VERONA = place('Verona', 'IT', 45.44, 10.99), SPLIT = place('Split', 'HR', 43.51, 16.44);
+
+test('road trip: driving legs cost fuel and tolls, wear for own vehicles, long drives add nights on the road', () => {
+  const t = trip([stop('a', MUNICH, 2), stop('b', VERONA, 3), stop('c', SPLIT, 3)]);
+  t.vehicle = { kind: 'van', fuel: 'diesel', consumption: 9, sleep: 'campsite', maxDriveHours: 4 };
+  const b = C.budget(t, { countries });
+  const leg = b.schedule.items[1].leg;
+  assert.equal(leg.mode, 'drive');
+  assert.ok(leg.roadKm > leg.km);
+  assert.ok(leg.fuel[0] > 20 && leg.fuel[1] < 120);
+  assert.ok(leg.tolls[1] > 0); // Italy has tolls
+  assert.ok(leg.wear > 0);
+  // Verona → Split is far: more than one day at 4 h per day
+  assert.ok(b.schedule.items[2].transitDays >= 1);
+  assert.ok(b.road.driveDays >= 1);
+  assert.deepEqual(b.road.vignettes.map(v => v[0]), []);
+  assert.ok(b.categories.vehicle[0] > 0);
+});
+
+test('road trip: campsites replace beds, rentals count per day, vignettes once per country', () => {
+  const t = trip([stop('a', MUNICH, 2), stop('b', place('Salzburg', 'AT', 47.8, 13.04), 2), stop('c', place('Ljubljana', 'SI', 46.05, 14.5), 2)]);
+  const hostel = C.budget(t, { countries }).perStop[0].lodging;
+  t.vehicle = { kind: 'motorhome', fuel: 'diesel', rental: true, rentalPerDay: 120, sleep: 'campsite' };
+  const b = C.budget(t, { countries });
+  assert.notDeepEqual(b.perStop[0].lodging, hostel);
+  assert.ok(b.road.rental >= 120 * 6);
+  assert.deepEqual(b.road.vignettes.map(v => v[0]).sort(), ['AT', 'SI']);
+  assert.equal(b.schedule.items[1].leg.wear, 0); // rental: no wear
+  t.vehicle.rentalPerDay = null;
+  assert.ok(C.budget(t, { countries }).unknown.some(u => u.type === 'rental'));
+  t.vehicle = { kind: 'van', sleep: 'wild' };
+  assert.ok(C.budget(t, { countries }).perStop[0].lodging[1] < 15);
+});
+
+test('road trip: fuel price from Claude only when plausible; ferry carries the vehicle', () => {
+  const v = C.cleanVehicle({ kind: 'car', fuel: 'petrol' });
+  assert.deepEqual(C.fuelPrice('DE', v, 4, 1.79).map(x => Math.round(x * 100)), [175, 179]);
+  assert.equal(Math.round(C.fuelPrice('DE', v, 4, 9)[1] * 100), Math.round(1.75 * 1.08 * 100));
+  const t = trip([stop('a', SPLIT, 2), stop('b', place('Ancona', 'IT', 43.62, 13.52), 2)]);
+  t.vehicle = { kind: 'van' };
+  t.legs[C.legKey(t.stops[0], t.stops[1])] = { mode: 'ferry' };
+  const leg = C.schedule(t, { countries }).items[1].leg;
+  assert.equal(leg.mode, 'ferry');
+  assert.ok(leg.range[0] > 60);
+  assert.ok(C.links('leg', MUNICH, VERONA, { drive: true })[0].url.includes('travelmode=driving'));
+});

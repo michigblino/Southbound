@@ -158,12 +158,13 @@
     else if (cost.source === 'ai') tags.push(`<span class="tag ai" title="${esc(T.srcAiTitle)}">${esc(T.srcAi)}</span>`);
     else if (cost.stay[1] > 0) tags.push(`<span class="tag">${esc(T.estimate)}</span>`);
     const dates = it.arrival ? `${esc(shortDate(it.arrival))} → ${esc(shortDate(C.addDays(it.arrival, it.nights + it.waitNights)))}` : '';
-    const links = it.arrival && it.nights > 0 ? C.links('stay', s.place, null, { checkin: it.arrival, checkout: C.addDays(it.arrival, it.nights + it.waitNights), travelers: t.travelers, lang, countryName, volunteer: !!s.volunteer }) : C.links('stay', s.place, null, { lang, countryName, volunteer: !!s.volunteer });
+    const links = it.arrival && it.nights > 0 ? C.links('stay', s.place, null, { checkin: it.arrival, checkout: C.addDays(it.arrival, it.nights + it.waitNights), travelers: t.travelers, lang, countryName, volunteer: !!s.volunteer, camping: camping(t) }) : C.links('stay', s.place, null, { lang, countryName, volunteer: !!s.volunteer, camping: camping(t) });
+    const camp = camping(t) && it.nights > 0 ? `<span class="tag camp" title="${esc(T.campTitle)}">${esc(s.ai && s.ai.campName ? '⛺ ' + s.ai.campName : '⛺ ' + T.sleeps[C.cleanVehicle(t.vehicle).sleep])}</span>` : '';
     const vol = s.volunteer ? `<span class="tag vol" title="${esc(s.volunteer.note || '')}">${esc(T.volBadge(s.volunteer.kind, s.volunteer.hours))}</span>` : '';
     const ai = s.ai && cost.source === 'ai' ? `<div class="full small">${esc(T.aiBreakdown(range(s.ai.bed), range(s.ai.food), range(s.ai.local)))}${(s.ai.extras || []).length ? `<br>${esc(T.aiExtras)}: ${s.ai.extras.map(x => esc(x[0]) + ' ' + esc(money(x[1]))).join(', ')}` : ''}</div>` : '';
     return `<li class="stop${isEnd ? ' end' : ''}" id="s-${esc(id)}"><div class="post num" aria-hidden="true">${it.index + 1}</div>
       <div class="card"><div class="stop-head"><h3>${esc(s.place.name)}</h3><span class="cc">${esc(countryName(s.place.cc))}</span>
-      <span class="lvl" title="${esc(T.priceLevel)} ${it.level}/5">${dots(it.level)}</span>${s.place.aiCoords ? `<span class="tag" title="${esc(T.aiCoords)}">${esc(T.aiCoords)}</span>` : ''}${vol}${stopSafety(s.place.cc)}</div>
+      <span class="lvl" title="${esc(T.priceLevel)} ${it.level}/5">${dots(it.level)}</span>${s.place.aiCoords ? `<span class="tag" title="${esc(T.aiCoords)}">${esc(T.aiCoords)}</span>` : ''}${vol}${camp}${stopSafety(s.place.cc)}</div>
       <div class="stop-line"><span class="dates">${dates}</span>
       <span class="stepper"><button type="button" data-action="nights" data-id="${esc(id)}" data-d="-1" aria-label="−1 ${esc(T.night)}">−</button><input id="n-${esc(id)}" type="number" min="0" max="365" value="${it.nights}" data-field="nights" data-id="${esc(id)}" aria-label="${esc(T.nights)}"><button type="button" data-action="nights" data-id="${esc(id)}" data-d="1" aria-label="+1 ${esc(T.night)}">+</button><span>${esc(it.nights === 1 ? T.night : T.nights)}</span></span>
       <span class="cost"><span class="money">${esc(range(cost.stay))}</span> ${tags.join('')}</span>
@@ -192,8 +193,8 @@
     const kid = 'l-' + key.replace(/[^a-zA-Z0-9-]/g, '_');
     const price = l.price !== null ? `<span class="money">${esc(money(l.price))}</span> <span class="tag ${l.booked ? 'booked' : 'exact'}">${esc(l.booked ? T.isBooked : T.exact)}</span>` : `<span class="money">${esc(range(l.range))}</span> ${l.source === 'ai' ? `<span class="tag ai" title="${esc(T.srcAiTitle)}">${esc(T.srcAi)}</span>` : `<span class="tag">${esc(T.estimate)}</span>`}`;
     const extra = it.transitDays > 0 ? ` · ${esc(it.transitDays === 1 && l.hours <= 24 ? T.overnight : T.transitDays(it.transitDays))}` : '';
-    const links = C.links('leg', l.from.place, l.to.place, { date: it.arrival ? C.addDays(it.arrival, -it.transitDays) : null, countryName });
-    return `<li class="leg"><span></span><div class="leg-body"><div class="leg-sum"><b>${esc(T.modeShort[l.mode] || T.mode[l.mode])}</b><span>${l.how ? esc(l.how) + ' · ' : ''}${esc(T.hours(l.hours))} · ${nf().format(l.km)} km${extra}</span>${price}
+    const links = C.links('leg', l.from.place, l.to.place, { date: it.arrival ? C.addDays(it.arrival, -it.transitDays) : null, countryName, drive: l.mode === 'drive' });
+    return `<li class="leg"><span></span><div class="leg-body"><div class="leg-sum"><b>${esc(T.modeShort[l.mode] || T.mode[l.mode])}</b><span>${l.how ? esc(l.how) + ' · ' : ''}${esc(T.hours(l.hours))} · ${nf().format(l.mode === 'drive' ? l.roadKm : l.km)} km${l.mode === 'drive' && it.transitDays ? ' · ' + esc(T.driveDays(it.transitDays + 1)) : extra}</span>${price}${l.mode === 'drive' && l.price === null ? `<span class="small">${esc(T.driveParts(range(l.fuel), range(l.tolls)))}</span>` : ''}
       <button class="btn ghost small" type="button" data-action="toggle" data-id="${esc(key)}" aria-expanded="${open}">${esc(open ? T.close : T.details)}</button></div>
       ${open ? `<div class="details">
         <label class="field"><span>${esc(T.mode.auto)}</span><select id="${kid}-m" data-leg="${esc(key)}" data-field="mode">${C.MODES.map(m => `<option value="${m}"${l.chosenMode === m ? ' selected' : ''}>${esc(T.mode[m])}</option>`).join('')}</select></label>
@@ -256,13 +257,15 @@
   }
 
   function budgetView(t, b) {
-    const cats = ['lodging', 'food', 'other', 'transfers', 'fixed', 'reserve'];
+    const cats = b.road ? ['lodging', 'food', 'other', 'transfers', 'vehicle', 'fixed', 'reserve'] : ['lodging', 'food', 'other', 'transfers', 'fixed', 'reserve'];
+    const catName = k => (b.road && k === 'transfers' ? T.categories.drives : b.road && k === 'lodging' && camping(t) ? T.categories.camping : T.categories[k]);
     const missing = b.unknown.map(u => `<li>${esc(u.type === 'fixed' ? T.missing.fixed(u.key) : T.missing[u.type])}</li>`).join('');
     const fixed = t.fixed.map(f => `<span>${esc(T.fixed[f.key])}</span><input id="fx-${f.key}" type="number" min="0" step="1" inputmode="decimal" value="${esc(f.amount ?? '')}" data-fixed="${f.key}" data-field="amount" aria-label="${esc(T.fixed[f.key])}"><label class="check small"><input id="fxb-${f.key}" type="checkbox" ${f.booked ? 'checked' : ''} ${f.amount === null || f.amount === '' ? 'disabled' : ''} data-fixed="${f.key}" data-field="booked">${esc(T.isBooked)}</label>`).join('');
     const perStop = b.schedule.items.map((it, i) => `<tr><td>${it.index + 1}. ${esc(it.stop.place.name)} <span class="muted small">${plural(it.nights + it.waitNights, T.night, T.nights)}</span></td><td class="r money">${esc(range(b.perStop[i].stay))}</td><td class="r money muted">${it.leg ? esc(range(b.perStop[i].leg)) : ''}</td></tr>`).join('');
     return `<header><h2 id="budget-h">${esc(T.budgetTitle)}</h2></header><div class="panel">
-      <table><tbody>${cats.map(k => `<tr><td>${esc(T.categories[k])}</td><td class="r money">${esc(range(b.categories[k]))}</td></tr>`).join('')}
+      <table><tbody>${cats.map(k => `<tr><td>${esc(catName(k))}</td><td class="r money">${esc(range(b.categories[k]))}</td></tr>`).join('')}
       <tr class="sum"><td>${esc(T.total)}</td><td class="r money">${esc(range(b.total))}</td></tr></tbody></table>
+      ${b.road ? `<div class="road-sum small"><div class="label">${esc(T.roadTitle)}</div>${esc(T.roadLine(nf().format(b.road.km), range(b.road.fuel), range(b.road.tolls), b.road.driveDays))}${b.road.vignettes.length ? '<br>' + esc(T.vignettes) + ': ' + b.road.vignettes.map(v => esc(countryName(v[0])) + ' ' + esc(money(v[1]))).join(', ') : ''}${b.road.wear ? '<br>' + esc(T.wear(money(b.road.wear))) : ''}${b.road.rental ? '<br>' + esc(T.rental(money(b.road.rental))) : ''}</div>` : ''}
       ${b.volunteerSavings[1] > 0 ? `<p class="small" style="margin:10px 0 0">${esc(T.volSavings(range(b.volunteerSavings)))}</p>` : ''}
       ${missing ? `<div style="margin-top:12px"><div class="label">${esc(T.missingTitle)}</div><ul class="missing">${missing}</ul></div>` : ''}
       <div class="costcheck"><button class="btn" type="button" data-action="cost-check" ${plan.sample && !costCheck.running && t.stops.length ? '' : 'disabled'}>${esc(costCheck.running ? T.costChecking : T.costCheck)}</button>
@@ -283,7 +286,8 @@
       <label class="field"><span>${esc(T.targetBudget)}</span><input id="t-target" type="number" min="0" step="50" value="${esc(bd.target ?? '')}" data-trip="target"></label>
       <label class="field"><span>${esc(T.capBudget)}</span><input id="t-cap" type="number" min="0" step="50" value="${esc(bd.cap ?? '')}" data-trip="cap"></label>
       <label class="field"><span>${esc(T.reserveBudget)}</span><input id="t-reserve" type="number" min="0" step="50" value="${esc(bd.reserve ?? '')}" data-trip="reserve"></label>
-      </div><div class="danger-zone">
+      </div>
+      ${vehicleFields(t.vehicle ? (t.vehicle.rental ? 'rental' : 'own') : 'public', C.cleanVehicle(t.vehicle), 'data-trip', 't-v')}<div class="danger-zone">
       <button class="btn" type="button" data-action="export">${esc(T.exportTrip)}</button>
       <button class="btn" type="button" data-action="import">${esc(T.importTrip)}</button>
       ${ui.confirmDelete ? `<span>${esc(T.deleteConfirm)}</span><button class="btn danger" type="button" data-action="delete-yes">${esc(T.yesDelete)}</button><button class="btn" type="button" data-action="delete-no">${esc(T.cancel)}</button>` : `<button class="btn danger" type="button" data-action="delete">${esc(T.deleteTrip)}</button>`}
@@ -291,6 +295,7 @@
   }
 
   // ---------- safety in the trip ----------
+  const camping = t => { const v = C.cleanVehicle(t && t.vehicle); return !!(v && v.sleep !== 'lodging'); };
   function stopSafety(cc) {
     const h = P.safetyFor([cc], safetyData)[0];
     return h ? `<a class="tag safety ${h.level}" href="#safety" title="${esc(T.safetySource(h.updated))}">${esc(T.safetyLevel[h.level])}</a>` : '';
@@ -325,6 +330,33 @@
       ${r.change ? `<p class="small"><b>${esc(T.safetySuggestion)}:</b> ${esc(r.change)}</p>` : ''}
       ${flagged.length ? `<div class="actions"><button class="btn primary" type="button" data-action="safety-replan">${esc(T.safetyReplan)}</button></div>` : ''}
       </div>${button}`;
+  }
+
+  // ---------- vehicle settings (trip and planner share the same fields) ----------
+  function vehicleFields(mode, v, attr, idp) {
+    const sel = (k, opts, names, cur) => `<label class="field"><span>${esc(T.veh[k])}</span><select id="${idp}-${k}" ${attr}="${k}">${opts.map(o => `<option value="${o}"${cur === o ? ' selected' : ''}>${esc(names[o])}</option>`).join('')}</select></label>`;
+    const numF = (k, val, ph, extra) => `<label class="field"><span>${esc(T.veh[k])}</span><input id="${idp}-${k}" type="number" ${extra || 'min="0" step="0.1"'} ${attr}="${k}" value="${esc(val ?? '')}" placeholder="${esc(ph ?? '')}"></label>`;
+    const head = `<div class="settings vehicle-settings">${sel('travelMode', ['public', 'own', 'rental'], T.travelModes, mode)}`;
+    if (mode === 'public' || !v) return head + '</div>';
+    return head + sel('vehicleKind', C.VEHICLES, T.vehicleKinds, v.kind) + sel('fuel', C.FUELS, T.fuels, v.fuel)
+      + numF('consumption', v.consumption, '', 'min="1" max="79" step="0.5"') + sel('sleep', C.SLEEPS, T.sleeps, v.sleep)
+      + numF('maxDriveHours', v.maxDriveHours, '5', 'min="2" max="12" step="0.5"')
+      + (mode === 'rental' ? numF('rentalPerDay', v.rentalPerDay, '', 'min="0" step="5"') : '')
+      + (attr === 'data-trip' ? numF('fuelPrice', v.fuelPrice, T.veh.fuelPriceAuto, 'min="0" step="0.01"') : '')
+      + `</div><p class="small muted" style="margin:6px 0 0">${esc(T.vehHint)}</p>`;
+  }
+  // Apply one vehicle field to a trip or a planning form ({vehicle} or flat form keys).
+  function setVehicleOnTrip(t, k, val) {
+    if (k === 'travelMode') {
+      if (val === 'public') { delete t.vehicle; return; }
+      t.vehicle = { ...(t.vehicle || { kind: 'van', fuel: 'diesel', sleep: 'campsite', maxDriveHours: 5 }), rental: val === 'rental' };
+      return;
+    }
+    if (!t.vehicle) return;
+    if (k === 'vehicleKind') { t.vehicle.kind = val; t.vehicle.consumption = null; }
+    else if (k === 'fuel') { t.vehicle.fuel = val; t.vehicle.consumption = null; }
+    else if (['consumption', 'maxDriveHours', 'rentalPerDay', 'fuelPrice'].includes(k)) t.vehicle[k] = numOrNull(val);
+    else if (k === 'sleep') t.vehicle.sleep = val;
   }
 
   // ---------- editing ----------
@@ -449,7 +481,8 @@
     if (el.dataset.trip) {
       const k = el.dataset.trip;
       edit(t => {
-        if (k === 'name') t.name = el.value.slice(0, 80);
+        if (['travelMode', 'vehicleKind', 'fuel', 'consumption', 'sleep', 'maxDriveHours', 'rentalPerDay', 'fuelPrice'].includes(k)) setVehicleOnTrip(t, k, el.value);
+        else if (k === 'name') t.name = el.value.slice(0, 80);
         else if (k === 'start') t.start = C.validDate(el.value) ? el.value : null;
         else if (k === 'travelers') t.travelers = Math.max(1, Math.min(12, Math.round(Number(el.value) || 1)));
         else if (k === 'style') t.style = C.STYLES.includes(el.value) ? el.value : 'hostel';
@@ -530,6 +563,8 @@
     const t = C.newTrip({ name: String(raw.name || '').slice(0, 80), start: raw.start, target: numOrNull(raw.budget && raw.budget.target), cap: numOrNull(raw.budget && raw.budget.cap), reserve: numOrNull(raw.budget && raw.budget.reserve) });
     t.travelers = Math.max(1, Math.min(12, Math.round(Number(raw.travelers) || 1)));
     t.style = C.STYLES.includes(raw.style) ? raw.style : 'hostel';
+    const veh = C.cleanVehicle(raw.vehicle);
+    if (veh) t.vehicle = veh;
     t.stops = (raw.stops || []).slice(0, 300).filter(s => s && s.place && Number.isFinite(+s.place.lat) && Number.isFinite(+s.place.lon)).map(s => ({
       id: String(s.id || C.newId('stop')).replace(/[^a-zA-Z0-9-]/g, '').slice(0, 60) || C.newId('stop'),
       place: { name: String(s.place.name || '?').slice(0, 120), cc: /^[A-Z]{2}$/.test(s.place.cc) ? s.place.cc : '', lat: +s.place.lat, lon: +s.place.lon, custom: !!s.place.custom },
@@ -661,6 +696,8 @@
     const d = new Date(); d.setUTCMonth(d.getUTCMonth() + 2, 1); f.start = d.toISOString().slice(0, 10);
     if (t) {
       const sch = C.schedule(t, ctx());
+      const tv = C.cleanVehicle(t.vehicle);
+      if (tv) Object.assign(f, { travelMode: tv.rental ? 'rental' : 'own', vehicleKind: tv.kind, fuel: tv.fuel, consumption: tv.consumption, sleep: tv.sleep, maxDriveHours: tv.maxDriveHours, rentalPerDay: tv.rentalPerDay ?? '' });
       Object.assign(f, { start: t.start || f.start, travelers: t.travelers, style: t.style, target: t.budget.target ?? '', cap: t.budget.cap ?? '', reserve: t.budget.reserve ?? '', useCurrent: t.stops.length > 0 });
       if (sch.days) f.days = sch.days;
       const fx = k => { const x = t.fixed.find(y => y.key === k); return x && x.amount !== null ? x.amount : ''; };
@@ -718,6 +755,7 @@
       </div>
       <div class="chips">${seg('pace', ['relaxed', 'balanced', 'intense'], T.paces)}${seg('offbeat', ['low', 'medium', 'high'], T.offbeats)}${seg('volunteer', ['auto', 'no', 'fit', 'focus'], T.volunteers)}
         ${f.volunteer && f.volunteer !== 'no' ? `<label class="field" style="max-width:150px"><span>${esc(T.pf.volHours)}</span><input id="pf-volHours" type="number" min="5" max="60" data-pf="volHours" value="${esc(f.volHours ?? 30)}"></label>` : ''}</div>
+      ${vehicleFields(f.travelMode || 'public', P.formVehicle(f), 'data-pf', 'pf-v')}
       <div class="field"><span>${esc(T.pf.interests)}</span><div class="chips">${P.INTERESTS.map(i => `<button type="button" class="chip" data-action="pf-interest" data-v="${i}" aria-pressed="${f.interests.includes(i)}">${esc(T.interestNames[i])}</button>`).join('')}</div></div>
       <div class="chips"><label class="check"><input id="pf-nightBus" type="checkbox" data-pf="nightBus" ${f.nightBus ? 'checked' : ''}>${esc(T.pf.nightBus)}</label><label class="check"><input id="pf-flights" type="checkbox" data-pf="flights" ${f.flights ? 'checked' : ''}>${esc(T.pf.flights)}</label><label class="check"><input id="pf-thorough" type="checkbox" data-pf="thorough" ${f.thorough ? 'checked' : ''}>${esc(T.pf.thorough)}</label></div>
       <div class="plan-grid">${field('target', 'number', 'min="0" step="100"')}${field('cap', 'number', 'min="0" step="100"')}${field('outbound', 'number', 'min="0" step="10"')}${field('returnTrip', 'number', 'min="0" step="10"')}${field('reserve', 'number', 'min="0" step="50"')}
@@ -787,7 +825,8 @@
     const unknownFixed = b.unknown.some(u => u.type === 'fixed');
     const stats = [
       esc(T.perWeek(ev.hoursPerWeek)), ev.flights ? esc(T.flightsN(ev.flights)) : '',
-      ev.climate !== null ? esc(T.climateAvg(ev.climate)) : '', esc(T.offbeatPct(ev.offbeatShare)), esc(plural(v.stops.length, T.place, T.places))
+      ev.climate !== null ? esc(T.climateAvg(ev.climate)) : '', esc(T.offbeatPct(ev.offbeatShare)), esc(plural(v.stops.length, T.place, T.places)),
+      ev.budget.road ? esc(T.roadShort(nf().format(ev.budget.road.km), range(ev.budget.road.fuel))) : ''
     ].filter(Boolean).join('<span aria-hidden="true"> · </span>');
     const stops = b.schedule.items.map((it, k) => {
       const s = v.stops[ev.map[k]] || {};
@@ -834,6 +873,8 @@
     if (k === 'feedback') { plan.feedback[Number(el.dataset.i)] = el.value; return; }
     if (!plan.form) plan.form = planDefaults();
     plan.form[k] = el.type === 'checkbox' ? el.checked : el.value;
+    if (k === 'vehicleKind' || k === 'fuel') plan.form.consumption = '';
+    if (['travelMode', 'vehicleKind', 'fuel'].includes(k)) { render(); return; }
     const sh = document.getElementById('pf-stops');
     if (sh) sh.textContent = stopHint();
     const pd = document.getElementById('pf-perday');
@@ -940,12 +981,13 @@
         if (prev && pl) {
           const region = cc => (countries[cc] ? countries[cc][2] : null);
           const opts = { travelers: f.travelers, style: f.style, levelFrom: C.priceLevel(prev.cc, countries), levelTo: C.priceLevel(pl.cc, countries), sameRegion: region(prev.cc) && region(pl.cc) ? region(prev.cc) === region(pl.cc) : undefined };
-          const est = C.estimateLeg(prev, pl, opts);
-          const ok = s.transfer ? C.checkAiLeg(s.transfer, prev, pl, opts) : null;
+          const veh = P.formVehicle(plan.form);
+          const est = veh ? C.driveLeg(prev, pl, veh, { levelFrom: opts.levelFrom, levelTo: opts.levelTo }) : C.estimateLeg(prev, pl, opts);
+          const ok = !veh && s.transfer ? C.checkAiLeg(s.transfer, prev, pl, opts) : null;
           const n = Math.max(1, f.travelers | 0);
           const leg = ok ? { mode: ok.mode, hours: ok.hours, range: [ok.eur[0] * n, ok.eur[1] * n], how: s.transfer.how } : { ...est, how: '' };
           lo += leg.range[0]; hi += leg.range[1];
-          rows.push(`<li class="leg-row">↓ ${esc(T.modeShort[leg.mode] || leg.mode)}${leg.how ? ' · ' + esc(leg.how) : ''} · ${esc(T.hours(leg.hours))} · ${nf().format(est.km)} km · ${esc(range(leg.range))}${ok ? '' : ' (' + esc(T.modelTag) + ')'}</li>`);
+          rows.push(`<li class="leg-row">↓ ${esc(T.modeShort[leg.mode] || leg.mode)}${leg.how ? ' · ' + esc(leg.how) : (veh && s.transfer && s.transfer.how ? ' · ' + esc(s.transfer.how) : '')} · ${esc(T.hours(leg.hours))} · ${nf().format(est.roadKm || est.km)} km · ${esc(range(leg.range))}${ok || veh ? '' : ' (' + esc(T.modelTag) + ')'}</li>`);
         } else rows.push(`<li class="leg-row">↓ ${esc(T.liveNoCoords)}</li>`);
       }
       let cost = '';
@@ -1204,6 +1246,7 @@
       activeId = base.id; ls.set('twr2-active', activeId);
       edit(t => {
         t.stops = trip.stops;
+        if (trip.vehicle) t.vehicle = trip.vehicle;
         for (const [k, v] of Object.entries(trip.legs)) if (v.ai) t.legs[k] = { ...(t.legs[k] || { mode: 'auto', price: null, booked: false }), ai: v.ai };
       });
       ui.view = 'trip';
