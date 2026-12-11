@@ -11,6 +11,18 @@ async function init(){const js=base+'ffmpeg/ffmpeg-core.js';
  core=await createFFmpegCore({wasmBinary});
  core.setLogger(m=>{if(m&&m.message!=null){const t=String(m.message);if(MS){const x=t.match(/ t: *([\d.]+).*? M: *(-?[\d.]+|-inf)/);if(x){MS.push({t:+x[1],m:x[2]==='-inf'?-Infinity:+x[2]});return}}logs.push(t);if(logs.length>4000)logs.splice(0,2000)}});
  core.setProgress(p=>{if(p&&isFinite(p.time))postMessage({t:'tick',time:p.time})})}
+/* Korrekturkurve direkt auf die WAV-Datei im Speicher anwenden (stückweise, sampelgenau, ohne Steuerdatei) */
+function applyGain(FS,path,gf){const st=FS.open(path,'r+'),hd=new Uint8Array(4096);FS.read(st,hd,0,4096,0);const dv=new DataView(hd.buffer);
+ let p=12,ch=2,sr=48000,data=-1,len=0;while(p+8<=hd.length){const id=String.fromCharCode(hd[p],hd[p+1],hd[p+2],hd[p+3]),sz=dv.getUint32(p+4,true);
+  if(id==='fmt '){ch=dv.getUint16(p+10,true);sr=dv.getUint32(p+12,true)}if(id==='data'){data=p+8;len=sz;break}p+=8+sz+(sz&1)}
+ if(data<0){FS.close(st);throw new Error('WAV ohne Daten')}
+ const total=FS.stat(path).size;if(!len||len===0xFFFFFFFF||data+len>total)len=total-data;
+ const T=gf.t.map(t=>t-.2),G=gf.gain,frames=Math.floor(len/(2*ch)),CH=262144,buf=new Uint8Array(CH*2*ch),bv=new DataView(buf.buffer);let k=0;
+ for(let f0=0;f0<frames;f0+=CH){const n=Math.min(CH,frames-f0),bytes=n*2*ch;FS.read(st,buf,0,bytes,data+f0*2*ch);
+  for(let i=0;i<n;i++){const t=(f0+i)/sr;while(k+1<T.length&&T[k+1]<=t)k++;let db;if(t<=T[0])db=G[0];else if(k+1>=T.length)db=G[T.length-1];else{const a=(t-T[k])/(T[k+1]-T[k]);db=G[k]+(G[k+1]-G[k])*a}
+   const g=Math.pow(10,db/20);for(let c=0;c<ch;c++){const o=(i*ch+c)*2;let v=bv.getInt16(o,true)*g;v=v>32767?32767:v<-32768?-32768:v;bv.setInt16(o,v|0,true)}}
+  FS.write(st,buf,0,bytes,data+f0*2*ch)}
+ FS.close(st)}
 function run(args){logs=[];core.setTimeout(-1);core.exec(...args);const ret=core.ret;core.reset();return ret}
 function loudJson(){const s=logs.join('\n'),a=s.lastIndexOf('{'),b=s.lastIndexOf('}');if(a<0||b<a)return null;try{return JSON.parse(s.slice(a,b+1))}catch(e){return null}}
 self.onmessage=async e=>{const m=e.data;
@@ -36,7 +48,7 @@ self.onmessage=async e=>{const m=e.data;
   MS=[];run(['-hide_banner','-nostats','-i',inp,'-map','0:a:0','-af','ebur128=peak=sample','-c:a','pcm_s16le',wav]);const series=MS;MS=null;const before=sumOf();
   if(!isFinite(before.i))throw new Error('Der Ton ist zu leise oder stumm');
   /* Mikro-Pegelsprünge erkennen und Korrekturkurve anlegen */
-  let gf=null,gfMean=0;if(m.o.gainfix&&series.length>40){gf=GainFix.analyze(series);try{FS.unlink('/gf.txt')}catch(_){}FS.writeFile('/gf.txt',GainFix.cmds(gf)||'0.0 volume@gf volume 1;');pre.unshift('asendcmd=f=/gf.txt','volume@gf=volume=1:eval=frame');
+  let gf=null,gfMean=0;if(m.o.gainfix&&series.length>40){gf=GainFix.analyze(series);postMessage({t:'stage',msg:'Gleiche Pegelsprünge aus …',pass:0.9});applyGain(FS,wav,gf);
    let e=0,n=0;series.forEach((x,i)=>{if(isFinite(x.m)&&x.m>before.i-20){e+=Math.pow(10,(x.m+gf.gain[i])/10);n++}});let e0=0;series.forEach(x=>{if(isFinite(x.m)&&x.m>before.i-20)e0+=Math.pow(10,x.m/10)});if(n&&e0)gfMean=10*Math.log10(e/e0)}
   if(gf){const step=Math.max(1,Math.floor(gf.t.length/600));postMessage({t:'gf',t0:gf.t.filter((_,i)=>i%step===0),ref:gf.ref.filter((_,i)=>i%step===0),gain:gf.gain.filter((_,i)=>i%step===0),jumps:gf.jumps,g:gf.g})}
   /* Durchgang 1: einmal mit geschätzter Verstärkung messen, dann nachkorrigieren */
@@ -48,7 +60,7 @@ self.onmessage=async e=>{const m=e.data;
   postMessage({t:'stage',msg:'Mastere den Ton …',pass:2});
   const out='/out.mp4';try{FS.unlink(out)}catch(_){}
   const args=['-hide_banner','-nostats','-i',inp,'-i',wav,'-map','1:a:0'];if(hasV)args.push('-map','0:v:0','-c:v','copy');if(hevc)args.push('-tag:v','hvc1');
-  args.push('-af',[...pre,`volume=${G.toFixed(2)}dB`,LIM,'aresample=48000','ebur128=peak=sample'].join(','),'-ar','48000','-c:a','aac','-b:a','192k','-movflags','+faststart','-shortest',out);
+  args.push('-af',[...pre,`volume=${G.toFixed(2)}dB`,LIM,'aresample=48000','ebur128=peak=sample'].join(','),'-ar','48000','-c:a','aac','-aac_coder','fast','-b:a','192k','-movflags','+faststart','-shortest',out);
   const ret=run(args);const after=sumOf();if(ret!==0)throw new Error('Mastering fehlgeschlagen');
   const data=FS.readFile(out);try{FS.unlink(out)}catch(_){}try{FS.unlink(wav)}catch(_){}try{FS.unmount('/in')}catch(_){}
     postMessage({t:'done',data,before,after,hasV},[data.buffer])}

@@ -1,5 +1,5 @@
 // Move Forge – Offline-Cache. Bei Änderungen CORE-Version erhöhen.
-const CORE='move-forge-core-v4',FILES='move-forge-files';
+const CORE='move-forge-core-v5',FILES='move-forge-files';
 const CORE_LIST=['./','./index.html','./app.enc','./manifest.webmanifest','./sep.js','./sepworker.js','./gainfix.js','./vmworker.js','./voxfx.js','./voxworker.js','./icons/icon-192.png','./icons/icon-512.png','./icons/apple-touch-icon.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CORE).then(c=>c.addAll(CORE_LIST)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('move-forge-core-')&&k!==CORE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
