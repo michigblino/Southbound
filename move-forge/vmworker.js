@@ -58,9 +58,9 @@ self.onmessage=async e=>{const m=e.data;
   MS=[];run(['-hide_banner','-nostats','-i',inp,'-map','0:a:0','-af','ebur128=peak=sample','-c:a','pcm_s16le',wav]);const series=MS;MS=null;const before=sumOf();
   if(!isFinite(before.i))throw new Error('Der Ton ist zu leise oder stumm');
   /* Mikro-Pegelsprünge erkennen und Korrekturkurve anlegen */
-  let gf=null,gfMean=0;if(m.o.gainfix&&series.length>40){postMessage({t:'stage',msg:'Suche Mikro-Pegelsprünge …',pass:0.9});const B=wavBands(FS,wav);gf=GainFix.analyzeBands(B);
-   if(gf.jumps.length){applyGain(FS,wav,gf);let e=0,e0=0;const top=Math.max(...B.E[3]);B.E[3].forEach((v,i)=>{if(v>top-30){e+=Math.pow(10,(v+gf.gain[i])/10);e0+=Math.pow(10,v/10)}});if(e0)gfMean=10*Math.log10(e/e0)}}
-  if(gf){const step=Math.max(1,Math.floor(gf.t.length/600));postMessage({t:'gf',t0:gf.t.filter((_,i)=>i%step===0),ref:gf.ref.filter((_,i)=>i%step===0),gain:gf.gain.filter((_,i)=>i%step===0),jumps:gf.jumps,g:gf.g})}
+  let gf=null,gfMean=0;if(m.o.gainfix&&series.length>40){postMessage({t:'stage',msg:'Suche Mikro-Pegelsprünge …',pass:0.9});const B=wavBands(FS,wav);gf=GainFix.analyzeBands(B);const dk=GainFix.duckComp(B);gf.ducks=dk.events;if(dk.events.length)gf.gain=gf.gain.map((g,i)=>Math.min(12,g+dk.corr[i]));
+   if(gf.jumps.length||gf.ducks.length){applyGain(FS,wav,gf);let e=0,e0=0;const top=Math.max(...B.E[3]);B.E[3].forEach((v,i)=>{if(v>top-30){e+=Math.pow(10,(v+gf.gain[i])/10);e0+=Math.pow(10,v/10)}});if(e0)gfMean=10*Math.log10(e/e0)}}
+  if(gf){const step=Math.max(1,Math.floor(gf.t.length/600));postMessage({t:'gf',t0:gf.t.filter((_,i)=>i%step===0),ref:gf.ref.filter((_,i)=>i%step===0),gain:gf.gain.filter((_,i)=>i%step===0),jumps:gf.jumps,ducks:gf.ducks||[],g:gf.g})}
   /* Durchgang 1: einmal mit geschätzter Verstärkung messen, dann nachkorrigieren */
   postMessage({t:'stage',msg:'Berechne Lautheit …',pass:1});
   let G=m.o.I-before.i-gfMean;
