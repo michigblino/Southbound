@@ -42,7 +42,7 @@ const SALT='+Vwf5tP2MZuS6Hi+9WMZdA==',ITER=310000;
 const b64e=u=>{let s='';for(const c of u)s+=String.fromCharCode(c);return btoa(s)},b64d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 async function derive(pw){const km=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:b64d(SALT),iterations:ITER,hash:'SHA-256'},km,256))}
-async function open(raw,keep){const r=await fetch('app.enc');if(!r.ok)throw new Error('net');const u=new Uint8Array(await r.arrayBuffer()),k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+async function open(raw,keep){const r=await fetch('app.enc',{cache:'no-cache'});if(!r.ok)throw new Error('net');const u=new Uint8Array(await r.arrayBuffer()),k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
  const html=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.subarray(0,12)},k,u.subarray(12)));
  try{sessionStorage.setItem('mfk',b64e(raw));if(keep)localStorage.setItem('mfk',b64e(raw))}catch(e){}
  document.open();document.write(html);document.close()}
