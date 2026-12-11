@@ -1,6 +1,6 @@
 # Move Forge
 
-Ideen, Sounds, Grooves, Song-Fahrplan und Vocal-Slicer für Ableton Move – als passwortgeschützte Offline-Web-App.
+Ideen, Sounds, Grooves, Song-Fahrplan, Vocal-Slicer und Video-Master für Ableton Move – als passwortgeschützte Offline-Web-App.
 Unabhängig von Southbound: eigener Service Worker mit Scope `/move-forge/`, eigenes Manifest.
 
 - Live: https://michigblino.github.io/Southbound/move-forge/
@@ -10,7 +10,8 @@ Unabhängig von Southbound: eigener Service Worker mit Scope `/move-forge/`, eig
 ## Schutz
 App-Code (`app.enc`) und Vocal-Modell (`model/*.enc`) liegen nur verschlüsselt im Repository (AES-256-GCM,
 Schlüssel per PBKDF2-SHA256 aus dem Passwort). Ohne Passwort sind sie nicht nutzbar.
-Offen liegen nur die Login-Seite, die STFT-Rechnung (`sep.js`, `sepworker.js`) und ONNX Runtime Web (MIT-Lizenz, `ort/`).
+Offen liegen nur die Login-Seite, die Rechen-Skripte (`sep.js`, `sepworker.js`, `gainfix.js`, `vmworker.js`), ONNX Runtime Web (MIT-Lizenz, `ort/`)
+und ffmpeg.wasm (`ffmpeg/`, @ffmpeg/core 0.12.10, GPL-2.0-or-later, Quellcode: https://github.com/ffmpegwasm/ffmpeg.wasm).
 
 ## Updates
 Die Dateien werden außerhalb des Repos gebaut und verschlüsselt. Nach einem Update in `sw.js` die CORE-Version erhöhen.
