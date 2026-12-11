@@ -72,6 +72,15 @@ function duckComp(B,opt){opt=opt||{};const N=B.t.length,MAX=opt.max||9,main=[0,1
   for(let k=i;k<end;k++){const r=k<i+3?0:k<i+20?(k-i-3)/17:1;corr[k]=Math.max(corr[k],amt*r)}
   i+=40}
  return{corr,events}}
-const api={analyze,cmds,median,bandMeter,analyzeBands,duckComp};
+/* --- Leise Abschnitte (Breaks) näher an die lauten heranholen ---
+   keep: wie viel dB Abstand zu den lauten Teilen bleiben darf; strength: Anteil, der darüber hinaus ausgeglichen wird. */
+function macroLevel(B,base,opt){const N=B.t.length,keep=opt.keep,str=opt.strength,MAX=opt.max||12,W=15;
+ const lev=B.E[3].map((v,i)=>v+(base?base[i]:0)),P=lev.map(v=>Math.pow(10,v/10)),cs=new Float64Array(N+1);for(let i=0;i<N;i++)cs[i+1]=cs[i]+P[i];
+ const S=lev.map((_,i)=>{const a=Math.max(0,i-W),e=Math.min(N,i+W+1);return 10*Math.log10((cs[e]-cs[a])/(e-a)+1e-12)});
+ const srt=S.slice().sort((a,b)=>a-b),loud=srt[Math.floor(srt.length*.75)],floor=loud-30;
+ let g=S.map(v=>{if(v<floor)return 0;const d=loud-v-keep;return d>0?Math.min(MAX,d*str):0});
+ const R=10;g=g.map((_,i)=>{let a=0,n=0;for(let j=Math.max(0,i-R);j<=Math.min(N-1,i+R);j++){a+=g[j];n++}return a/n});
+ return{gain:g,max:Math.max(0,...g)}}
+const api={analyze,cmds,median,bandMeter,analyzeBands,duckComp,macroLevel};
 if(typeof module!=='undefined')module.exports=api;else root.GainFix=api;
 })(this);
