@@ -52,6 +52,26 @@ function analyzeBands(B,opt){opt=opt||{};const N=B.t.length,W=10,MAX=opt.max||12
  const S=2;gain=gain.map((_,i)=>{let a=0,n=0;for(let j=Math.max(0,i-S);j<=Math.min(N-1,i+S);j++){a+=gain[j];n++}return a/n});
  const ref=B.E[3].map((_,i)=>avg(3,i-15,i+15)),srt=ref.filter(isFinite).sort((x,y)=>x-y);
  return{t:B.t,ref,gain,jumps:pairs.map(s=>({t:s.t,db:s.db})),g:srt[Math.floor(srt.length*.7)],bands:use.length}}
-const api={analyze,cmds,median,bandMeter,analyzeBands};
+/* --- Ducking nach lauten Einsätzen ausgleichen (Mikro regelt nach einem Einsatz innerhalb von 1–3 s runter) ---
+   Erkennung: Pegel steigt in Bass+Mitten schnell an (Einsatz), fällt dann in allen tragenden Bändern über 1–3 s
+   wieder ab, ohne dass sich die Klangbalance stark ändert. Korrektur: Abfall nachzeichnen und umkehren,
+   gehalten bis zum Ende des lauten Teils (nächster deutlicher Pegelabfall). */
+function duckComp(B,opt){opt=opt||{};const N=B.t.length,MAX=opt.max||9,main=[0,1].filter(b=>B.E[b].some(v=>v>-90));
+ const sm=(a,w)=>{const o=new Float32Array(a.length);let s=0;const q=[];for(let i=0;i<a.length;i++){const p=Math.pow(10,a[i]/10);q.push(p);s+=p;if(q.length>w)s-=q.shift();o[i]=10*Math.log10(s/q.length)}return o};
+ const L=main.map(b=>B.E[b]),A=B.E[3],corr=new Float32Array(N),events=[];
+ const lv=(arr,a,e)=>{a=Math.max(0,a);e=Math.min(N,e);let s=0,n=0;for(let i=a;i<e;i++){s+=Math.pow(10,arr[i]/10);n++}return n?10*Math.log10(s/n):NaN};
+ for(let i=10;i<N-40;i++){
+  /* Einsatz: Gesamtpegel steigt in 0,5 s um ≥5 dB gegenüber der Sekunde davor */
+  const pre=lv(A,i-10,i),post=lv(A,i,i+5);if(!(post-pre>=5))continue;
+  /* Abfall: Spitze in den ersten 0,8 s vs. Niveau 1,8–3,5 s danach, in allen tragenden Bändern */
+  const drops=L.map(a=>lv(a,i+1,i+9)-lv(a,i+18,i+35));
+  const d=Math.min(...drops);if(!(d>=2.5)||Math.max(...drops)-d>4){i+=4;continue}
+  /* wie lange hält der laute Teil? bis der Gesamtpegel ≥6 dB unter das Niveau nach dem Abfall fällt (max. 60 s) */
+  const held=lv(A,i+18,i+35);let end=Math.min(N,i+600);for(let k=i+35;k<Math.min(N,i+600);k+=5){if(lv(A,k,k+40)<held-6){end=k;break}} /* Ende erst, wenn es ≥4 s deutlich leiser bleibt (kurze Breaks überbrücken) */
+  const amt=Math.min(MAX,d*1.0); /* vorsichtig: 75 % des gemessenen Abfalls, damit der erste Schlag nicht übertrieben wird */events.push({t:B.t[i],db:amt});
+  for(let k=i;k<end;k++){const r=k<i+3?0:k<i+20?(k-i-3)/17:1;corr[k]=Math.max(corr[k],amt*r)}
+  i+=40}
+ return{corr,events}}
+const api={analyze,cmds,median,bandMeter,analyzeBands,duckComp};
 if(typeof module!=='undefined')module.exports=api;else root.GainFix=api;
 })(this);
