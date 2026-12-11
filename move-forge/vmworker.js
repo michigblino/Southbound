@@ -2,8 +2,11 @@
    Bild wird kopiert (nicht neu kodiert), nur der Ton wird bearbeitet. */
 const base=new URL('./',self.location.href).href;
 let core=null,KEY=null,logs=[],MS=null;
-async function getBytes(url,prog){try{const r=await caches.match(url);if(r)return new Uint8Array(await r.arrayBuffer())}catch(e){}
- const r=await fetch(url);if(!r.ok)throw new Error('Download fehlgeschlagen ('+r.status+')');const tot=+r.headers.get('content-length')||32232419,rd=r.body.getReader(),parts=[];let got=0;
+async function getBytes(url,prog){/* Skripte zuerst frisch aus dem Netz, große Dateien zuerst aus dem Offline-Speicher */
+ const js=/\.js$/.test(url);let r=null;if(js){try{r=await fetch(url,{cache:'no-cache'});if(!r.ok)r=null}catch(e){r=null}}
+ if(!r){try{const c=await caches.match(url);if(c)return new Uint8Array(await c.arrayBuffer())}catch(e){}}
+ if(r){const b=new Uint8Array(await r.arrayBuffer());if(prog)prog(b.length,b.length);return b}
+ r=await fetch(url);if(!r.ok)throw new Error('Download fehlgeschlagen ('+r.status+')');const tot=+r.headers.get('content-length')||32232419,rd=r.body.getReader(),parts=[];let got=0;
  for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;if(prog)prog(got,tot)}const out=new Uint8Array(got);let o=0;for(const p of parts){out.set(p,o);o+=p.length}return out}
 async function init(){const js=base+'ffmpeg/ffmpeg-core.js';
  if(KEY)importScripts(URL.createObjectURL(new Blob([await getBytes(js)],{type:'text/javascript'})),URL.createObjectURL(new Blob([await getBytes(base+'gainfix.js')],{type:'text/javascript'})));else importScripts(js,base+'gainfix.js');
@@ -12,12 +15,19 @@ async function init(){const js=base+'ffmpeg/ffmpeg-core.js';
  core.setLogger(m=>{if(m&&m.message!=null){const t=String(m.message);if(MS){const x=t.match(/ t: *([\d.]+).*? M: *(-?[\d.]+|-inf)/);if(x){MS.push({t:+x[1],m:x[2]==='-inf'?-Infinity:+x[2]});return}}logs.push(t);if(logs.length>4000)logs.splice(0,2000)}});
  core.setProgress(p=>{if(p&&isFinite(p.time))postMessage({t:'tick',time:p.time})})}
 /* Korrekturkurve direkt auf die WAV-Datei im Speicher anwenden (stückweise, sampelgenau, ohne Steuerdatei) */
+function wavInfo(FS,st,path){const hd=new Uint8Array(4096);FS.read(st,hd,0,4096,0);const dv=new DataView(hd.buffer);let p=12,ch=2,sr=48000,data=-1,len=0;
+ while(p+8<=hd.length){const id=String.fromCharCode(hd[p],hd[p+1],hd[p+2],hd[p+3]),sz=dv.getUint32(p+4,true);if(id==='fmt '){ch=dv.getUint16(p+10,true);sr=dv.getUint32(p+12,true)}if(id==='data'){data=p+8;len=sz;break}p+=8+sz+(sz&1)}
+ if(data<0)throw new Error('WAV ohne Daten');const total=FS.stat(path).size;if(!len||len===0xFFFFFFFF||data+len>total)len=total-data;return{ch,sr,data,frames:Math.floor(len/(2*ch))}}
+/* Bänder-Pegel aus der WAV (Mono-Summe), stückweise */
+function wavBands(FS,path){const st=FS.open(path,'r'),w=wavInfo(FS,st,path),bm=GainFix.bandMeter(w.sr),CH=262144,buf=new Uint8Array(CH*2*w.ch),bv=new DataView(buf.buffer),x=new Float32Array(CH);
+ for(let f0=0;f0<w.frames;f0+=CH){const n=Math.min(CH,w.frames-f0);FS.read(st,buf,0,n*2*w.ch,w.data+f0*2*w.ch);for(let i=0;i<n;i++){let v=0;for(let c=0;c<w.ch;c++)v+=bv.getInt16((i*w.ch+c)*2,true);x[i]=v/(32768*w.ch)}bm.feed(x.subarray(0,n))}
+ FS.close(st);return bm.done()}
 function applyGain(FS,path,gf){const st=FS.open(path,'r+'),hd=new Uint8Array(4096);FS.read(st,hd,0,4096,0);const dv=new DataView(hd.buffer);
  let p=12,ch=2,sr=48000,data=-1,len=0;while(p+8<=hd.length){const id=String.fromCharCode(hd[p],hd[p+1],hd[p+2],hd[p+3]),sz=dv.getUint32(p+4,true);
   if(id==='fmt '){ch=dv.getUint16(p+10,true);sr=dv.getUint32(p+12,true)}if(id==='data'){data=p+8;len=sz;break}p+=8+sz+(sz&1)}
  if(data<0){FS.close(st);throw new Error('WAV ohne Daten')}
  const total=FS.stat(path).size;if(!len||len===0xFFFFFFFF||data+len>total)len=total-data;
- const T=gf.t.map(t=>t-.2),G=gf.gain,frames=Math.floor(len/(2*ch)),CH=262144,buf=new Uint8Array(CH*2*ch),bv=new DataView(buf.buffer);let k=0;
+ const T=gf.t.map(t=>t-(gf.shift||0)),G=gf.gain,frames=Math.floor(len/(2*ch)),CH=262144,buf=new Uint8Array(CH*2*ch),bv=new DataView(buf.buffer);let k=0;
  for(let f0=0;f0<frames;f0+=CH){const n=Math.min(CH,frames-f0),bytes=n*2*ch;FS.read(st,buf,0,bytes,data+f0*2*ch);
   for(let i=0;i<n;i++){const t=(f0+i)/sr;while(k+1<T.length&&T[k+1]<=t)k++;let db;if(t<=T[0])db=G[0];else if(k+1>=T.length)db=G[T.length-1];else{const a=(t-T[k])/(T[k+1]-T[k]);db=G[k]+(G[k+1]-G[k])*a}
    const g=Math.pow(10,db/20);for(let c=0;c<ch;c++){const o=(i*ch+c)*2;let v=bv.getInt16(o,true)*g;v=v>32767?32767:v<-32768?-32768:v;bv.setInt16(o,v|0,true)}}
@@ -48,8 +58,8 @@ self.onmessage=async e=>{const m=e.data;
   MS=[];run(['-hide_banner','-nostats','-i',inp,'-map','0:a:0','-af','ebur128=peak=sample','-c:a','pcm_s16le',wav]);const series=MS;MS=null;const before=sumOf();
   if(!isFinite(before.i))throw new Error('Der Ton ist zu leise oder stumm');
   /* Mikro-Pegelsprünge erkennen und Korrekturkurve anlegen */
-  let gf=null,gfMean=0;if(m.o.gainfix&&series.length>40){gf=GainFix.analyze(series);postMessage({t:'stage',msg:'Gleiche Pegelsprünge aus …',pass:0.9});applyGain(FS,wav,gf);
-   let e=0,n=0;series.forEach((x,i)=>{if(isFinite(x.m)&&x.m>before.i-20){e+=Math.pow(10,(x.m+gf.gain[i])/10);n++}});let e0=0;series.forEach(x=>{if(isFinite(x.m)&&x.m>before.i-20)e0+=Math.pow(10,x.m/10)});if(n&&e0)gfMean=10*Math.log10(e/e0)}
+  let gf=null,gfMean=0;if(m.o.gainfix&&series.length>40){postMessage({t:'stage',msg:'Suche Mikro-Pegelsprünge …',pass:0.9});const B=wavBands(FS,wav);gf=GainFix.analyzeBands(B);
+   if(gf.jumps.length){applyGain(FS,wav,gf);let e=0,e0=0;const top=Math.max(...B.E[3]);B.E[3].forEach((v,i)=>{if(v>top-30){e+=Math.pow(10,(v+gf.gain[i])/10);e0+=Math.pow(10,v/10)}});if(e0)gfMean=10*Math.log10(e/e0)}}
   if(gf){const step=Math.max(1,Math.floor(gf.t.length/600));postMessage({t:'gf',t0:gf.t.filter((_,i)=>i%step===0),ref:gf.ref.filter((_,i)=>i%step===0),gain:gf.gain.filter((_,i)=>i%step===0),jumps:gf.jumps,g:gf.g})}
   /* Durchgang 1: einmal mit geschätzter Verstärkung messen, dann nachkorrigieren */
   postMessage({t:'stage',msg:'Berechne Lautheit …',pass:1});

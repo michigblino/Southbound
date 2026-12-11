@@ -3,7 +3,7 @@
    Mit Schlüssel (eigenständige Version): verschlüsselte Teile *.enc, alles zuerst aus dem Offline-Cache. */
 const TOTAL=66759214,CACHE='mf-model-v2',base=new URL('./',self.location.href).href;
 let sess=null,ep='',KEY=null;
-async function getRes(url){try{const r=await caches.match(url);if(r)return r}catch(e){}const r=await fetch(url);if(!r.ok)throw new Error('Download fehlgeschlagen ('+r.status+'): '+url.split('/').pop());return r}
+async function getRes(url){if(/\.js$/.test(url)){try{const r=await fetch(url,{cache:'no-cache'});if(r.ok)return r}catch(e){}}try{const r=await caches.match(url);if(r)return r}catch(e){}const r=await fetch(url);if(!r.ok)throw new Error('Download fehlgeschlagen ('+r.status+'): '+url.split('/').pop());return r}
 async function getBytes(url){return new Uint8Array(await (await getRes(url)).arrayBuffer())}
 async function blobUrl(url,type){return URL.createObjectURL(new Blob([await getBytes(url)],{type}))}
 async function decrypt(u8){const k=await crypto.subtle.importKey('raw',KEY,'AES-GCM',false,['decrypt']);return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:u8.subarray(0,12)},k,u8.subarray(12)))}
