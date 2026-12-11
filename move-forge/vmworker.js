@@ -39,7 +39,10 @@ self.onmessage=async e=>{const m=e.data;
  try{if(m.t!=='master')return;if(m.key)KEY=m.key;if(!core){postMessage({t:'stage',msg:'Lade Audio-Werkzeug …'});await init()}
   const FS=core.FS,name=m.file.name.replace(/[^\w.\-]/g,'_')||'in.mp4';
   try{FS.unmount('/in')}catch(_){}try{FS.mkdir('/in')}catch(_){}
-  FS.mount(core.FS.filesystems.WORKERFS,{files:[new File([m.file],name)]},'/in');const inp='/in/'+name;
+  /* Video zuerst am Stück einlesen: Android liefert Dateien aus der Galerie sonst in vielen langsamen Einzelzugriffen */
+  let src=m.file;if(m.file.size<800e6){postMessage({t:'stage',msg:'Lese Video …',pass:-1});const rd=m.file.stream().getReader(),parts=[];let got=0,last=0;
+   for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;const now=Date.now();if(now-last>300){last=now;postMessage({t:'read',got,tot:m.file.size})}}src=new Blob(parts)}
+  FS.mount(core.FS.filesystems.WORKERFS,{blobs:[{name,data:src}]},'/in');const inp='/in/'+name;
   /* Infos: Video-Codec, Dauer, Ton vorhanden? */
   run(['-hide_banner','-i',inp]);const info=logs.join('\n');
   if(!/Audio:/.test(info))throw new Error('Die Datei hat keine Tonspur');
@@ -55,7 +58,7 @@ self.onmessage=async e=>{const m=e.data;
   postMessage({t:'stage',msg:'Analysiere Lautstärkeverlauf …',pass:0});
   const sumOf=()=>{const s=logs.join('\n'),i=s.match(/Integrated loudness:\s*I:\s*(-?[\d.]+)/),p=s.match(/(?:True|Sample) peak:\s*Peak:\s*(-?[\d.]+|-inf)/);return{i:i?+i[1]:NaN,tp:p?+p[1]:NaN}};
   const wav='/a.wav';try{FS.unlink(wav)}catch(_){}
-  MS=[];run(['-hide_banner','-nostats','-i',inp,'-map','0:a:0','-af','ebur128=peak=sample','-c:a','pcm_s16le',wav]);const series=MS;MS=null;const before=sumOf();
+  MS=[];run(['-hide_banner','-stats_period','0.5','-i',inp,'-map','0:a:0','-af','ebur128=peak=sample','-c:a','pcm_s16le',wav]);const series=MS;MS=null;const before=sumOf();
   if(!isFinite(before.i))throw new Error('Der Ton ist zu leise oder stumm');
   /* Mikro-Pegelsprünge erkennen und Korrekturkurve anlegen */
   let gf=null,gfMean=0;if(m.o.gainfix&&series.length>40){postMessage({t:'stage',msg:'Suche Mikro-Pegelsprünge …',pass:0.9});const B=wavBands(FS,wav);gf=GainFix.analyzeBands(B);const dk=GainFix.duckComp(B);gf.ducks=dk.events;if(dk.events.length)gf.gain=gf.gain.map((g,i)=>Math.min(12,g+dk.corr[i]));
@@ -64,12 +67,12 @@ self.onmessage=async e=>{const m=e.data;
   /* Durchgang 1: einmal mit geschätzter Verstärkung messen, dann nachkorrigieren */
   postMessage({t:'stage',msg:'Berechne Lautheit …',pass:1});
   let G=m.o.I-before.i-gfMean;
-  for(let k=0;k<2;k++){run(['-hide_banner','-nostats','-i',wav,'-af',[...pre,`volume=${G.toFixed(2)}dB`,LIM,'ebur128'].join(','),'-f','null','-']);const I2=sumOf().i;
+  for(let k=0;k<2;k++){run(['-hide_banner','-stats_period','0.5','-i',wav,'-af',[...pre,`volume=${G.toFixed(2)}dB`,LIM,'ebur128'].join(','),'-f','null','-']);const I2=sumOf().i;
    if(!isFinite(I2))break;const d=m.o.I-I2;G=Math.max(G-12,Math.min(G+6,G+d));if(Math.abs(d)<.5)break}
   /* Durchgang 2: anwenden, Bild kopieren */
   postMessage({t:'stage',msg:'Mastere den Ton …',pass:2});
   const out='/out.mp4';try{FS.unlink(out)}catch(_){}
-  const args=['-hide_banner','-nostats','-i',inp,'-i',wav,'-map','1:a:0'];if(hasV)args.push('-map','0:v:0','-c:v','copy');if(hevc)args.push('-tag:v','hvc1');
+  const args=['-hide_banner','-stats_period','0.5','-i',inp,'-i',wav,'-map','1:a:0'];if(hasV)args.push('-map','0:v:0','-c:v','copy');if(hevc)args.push('-tag:v','hvc1');
   args.push('-af',[...pre,`volume=${G.toFixed(2)}dB`,LIM,'aresample=48000','ebur128=peak=sample'].join(','),'-ar','48000','-c:a','aac','-aac_coder','fast','-b:a','192k','-movflags','+faststart','-shortest',out);
   const ret=run(args);const after=sumOf();if(ret!==0)throw new Error('Mastering fehlgeschlagen');
   const data=FS.readFile(out);try{FS.unlink(out)}catch(_){}try{FS.unlink(wav)}catch(_){}try{FS.unmount('/in')}catch(_){}
