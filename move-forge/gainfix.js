@@ -24,6 +24,34 @@ function analyze(M,opt){opt=opt||{};const dt=.1,W=Math.round((opt.win||1.5)/dt),
 function cmds(res){const out=[];const{t,gain}=res;let prev=null;
  for(let i=0;i<t.length;i++){const a=gain[i],b=i+1<t.length?gain[i+1]:a;for(const f of [0,.5]){const tt=t[i]-.05+f*.1,db=a+(b-a)*f;if(tt<0)continue;const lin=Math.pow(10,db/20).toFixed(4);if(lin!==prev){out.push(`${tt.toFixed(3)} volume@gf volume ${lin};`);prev=lin}}}
  return out.join('\n')}
-const api={analyze,cmds,median};
+/* --- Band-Analyse: unterscheidet Mikro-Gain-Regelung (alle Bänder gleich) von Musik (Filter, Mutes) --- */
+function biq(type,fc,sr,Q){const w=2*Math.PI*fc/sr,c=Math.cos(w),al=Math.sin(w)/(2*(Q||.7071));let b0,b1,b2;
+ if(type==='lp'){b0=(1-c)/2;b1=1-c;b2=(1-c)/2}else{b0=(1+c)/2;b1=-(1+c);b2=(1+c)/2}const a0=1+al;return{b0:b0/a0,b1:b1/a0,b2:b2/a0,a1:-2*c/a0,a2:(1-al)/a0,x1:0,x2:0,y1:0,y2:0}}
+function bq(f,x){const y=f.b0*x+f.b1*f.x1+f.b2*f.x2-f.a1*f.y1-f.a2*f.y2;f.x2=f.x1;f.x1=x;f.y2=f.y1;f.y1=y;return y}
+/* Streaming: feed(Float32 mono) wiederholt aufrufen, dann done() -> {t[], E:[[low],[mid],[high],[all]]} in dB je 100 ms */
+function bandMeter(sr){const lp=biq('lp',250,sr),hp1=biq('hp',250,sr),lp2=biq('lp',2500,sr),hp=biq('hp',2500,sr),hop=Math.round(sr*.1),E=[[],[],[],[]],t=[];let a=[0,0,0,0],n=0,k=0;
+ return{feed(x){for(let i=0;i<x.length;i++){const v=x[i],l=bq(lp,v),m=bq(lp2,bq(hp1,v)),h=bq(hp,v);a[0]+=l*l;a[1]+=m*m;a[2]+=h*h;a[3]+=v*v;
+   if(++n===hop){for(let b=0;b<4;b++)E[b].push(10*Math.log10(a[b]/n+1e-12));t.push((k+.5)*.1);k++;a=[0,0,0,0];n=0}}},done(){return{t,E}}}}
+function analyzeBands(B,opt){opt=opt||{};const N=B.t.length,W=10,MAX=opt.max||12;
+ const tops=[0,1,2,3].map(b=>{const s=B.E[b].slice().sort((x,y)=>y-x);return s[Math.floor(s.length*.05)]}),use=[0,1,2].filter(b=>tops[b]>tops[3]-30);
+ const P=B.E.map(a=>a.map(v=>Math.pow(10,v/10))),cs=P.map(a=>{const c=new Float64Array(N+1);for(let i=0;i<N;i++)c[i+1]=c[i]+a[i];return c});
+ const avg=(b,a,e)=>{a=Math.max(0,a);e=Math.min(N,e);return e>a?10*Math.log10((cs[b][e]-cs[b][a])/(e-a)+1e-12):NaN};
+ /* 1) Sprungkandidaten: alle Bänder ändern sich im selben Moment um fast denselben Betrag (typisch für automatische Gain-Regelung) */
+ const sc=new Float32Array(N),sz=new Float32Array(N);
+ for(let i=W;i<N-W;i++){const d=use.map(b=>avg(b,i,i+W)-avg(b,i-W,i));if(d.some(x=>!isFinite(x)))continue;const m=d.reduce((x,y)=>x+y,0)/d.length,sp=Math.max(...d)-Math.min(...d);
+  if(Math.abs(m)>=3&&d.every(x=>Math.sign(x)===Math.sign(m)&&Math.abs(x)>=2)&&sp<=Math.max(2.5,.3*Math.abs(m))){sc[i]=Math.abs(m)-sp;sz[i]=m}}
+ const steps=[];for(let i=1;i<N-1;i++){if(sc[i]>0&&sc[i]>=sc[i-1]&&sc[i]>=sc[i+1]){let best=i;for(let k=i-W;k<=i+W;k++)if(k>=0&&k<N&&sc[k]>sc[best])best=k;if(best===i&&(!steps.length||i-steps[steps.length-1].i>=W))steps.push({i,t:B.t[i],db:sz[i]})}}
+ /* 2) Nur echte Einbrüche korrigieren: Sprung runter und innerhalb von 1,5–30 s wieder hoch (ähnlich groß),
+       und der Klang dazwischen hat dieselbe Balance wie davor. So bleiben Breaks, Drops und Filterfahrten unberührt. */
+ const corr=new Float32Array(N),tilt=(a,e)=>use.map(b=>avg(b,a,e)),pairs=[];
+ for(let k=0;k<steps.length;k++){const d=steps[k];if(d.db>-3)continue;const u=steps.slice(k+1).find(x=>x.db>0&&x.i>d.i+15&&x.i<d.i+300);if(!u)continue;
+  const r=Math.abs(u.db)/Math.abs(d.db);if(r<.5||r>1.6)continue;
+  const t0=tilt(d.i-W,d.i),t1=tilt(d.i+2,u.i-2),diff=t1.map((v,j)=>v-t0[j]),m=diff.reduce((x,y)=>x+y,0)/diff.length;if(Math.max(...diff)-Math.min(...diff)>4)continue;
+  pairs.push(d,u);const amt=Math.min(MAX,(Math.abs(d.db)+Math.abs(u.db))/2);for(let i=d.i;i<u.i;i++)corr[i]=amt;k=steps.indexOf(u)}
+ let gain=Array.from(corr,c=>Math.max(-MAX,Math.min(MAX,c)));
+ const S=2;gain=gain.map((_,i)=>{let a=0,n=0;for(let j=Math.max(0,i-S);j<=Math.min(N-1,i+S);j++){a+=gain[j];n++}return a/n});
+ const ref=B.E[3].map((_,i)=>avg(3,i-15,i+15)),srt=ref.filter(isFinite).sort((x,y)=>x-y);
+ return{t:B.t,ref,gain,jumps:pairs.map(s=>({t:s.t,db:s.db})),g:srt[Math.floor(srt.length*.7)],bands:use.length}}
+const api={analyze,cmds,median,bandMeter,analyzeBands};
 if(typeof module!=='undefined')module.exports=api;else root.GainFix=api;
 })(this);
